@@ -24,3 +24,8 @@ CREATE INDEX IF NOT EXISTS ttl ON limits(until);
 CREATE TABLE IF NOT EXISTS replies(id TEXT PRIMARY KEY, recipient TEXT, stamp INTEGER, state TEXT);
 CREATE INDEX IF NOT EXISTS repeated ON replies(recipient,stamp);
 CREATE INDEX IF NOT EXISTS stale ON replies(stamp);
+CREATE TABLE IF NOT EXISTS billing(
+ shop TEXT PRIMARY KEY REFERENCES shops(slug), callback TEXT NOT NULL UNIQUE, plan INTEGER NOT NULL,
+ subscription TEXT UNIQUE, state TEXT DEFAULT 'pending', valid_until INTEGER DEFAULT 0, paid_at INTEGER DEFAULT 0, last_order TEXT
+);
+CREATE TABLE IF NOT EXISTS payments(order_id TEXT PRIMARY KEY, shop TEXT NOT NULL, state TEXT NOT NULL);

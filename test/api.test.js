@@ -6,7 +6,7 @@ import {localDB} from '../server.js'
 
 const base='https://agenda.example'
 function setup(t){
- const env={DB:localDB(),PUBLIC_URL:base,WA_KEY:randomBytes(32).toString('base64')}
+ const env={LOCAL_TEST:'1',DB:localDB(),PUBLIC_URL:base,WA_KEY:randomBytes(32).toString('base64')}
  t.after(()=>env.DB.close())
  async function call(path,b,cookie='',status=200){
  const r=await worker.fetch(new Request(base+'/api/'+path,{method:b?'POST':'GET',headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:JSON.stringify(b)}),env)
@@ -99,5 +99,47 @@ test('WhatsApp simulado, assinatura, link, deduplicação e desconexão',async t
  assert.ok(sent[0].text.body.includes(base+'/a/loja'))
  await call('whatsapp',{disconnect:true},cookie)
  assert.equal(await send('4'),404)
+})
+
+
+test('Assinaturas Cakto por plano, aprovação, renovação, duplicata, cancelamento e estorno',async t=>{
+ for(const [plan,amount] of [29.9,49.9,79.9].entries()){
+ const {env,register,call}=setup(t)
+ delete env.LOCAL_TEST
+ env.CAKTO_SECRET=randomBytes(24).toString('hex')
+ env.CAKTO_LIVE='true'
+ const {cookie}=await register('loja',plan)
+ const panel=async()=>(await call('panel',undefined,cookie)).bill
+ const bill=await panel()
+ assert.equal(bill.active,false)
+ assert.equal(new URL(bill.url).pathname,'/'+['bj2quum_1520776','pyaovxb','j49f643'][plan])
+ const callback=new URL(bill.url).searchParams.get('callback')
+ const data={id:'first',subscription:{id:'sub'},product:{id:'5d5f72fc-098a-4061-8762-2a6baa21e16e'},amount,baseAmount:amount,currency:'BRL',callback,status:'paid',paidAt:new Date(Date.now()-86400000).toISOString()}
+ async function post(event,change={},secret=env.CAKTO_SECRET){
+ const body=JSON.stringify({event,data:{...data,...change}}),ts=Math.floor(Date.now()/1000)
+ const r=await worker.fetch(new Request(base+'/api/cakto',{method:'POST',body,headers:{'X-Cakto-Timestamp':String(ts),'X-Cakto-Signature':'v1='+createHmac('sha256',secret).update(ts+'.'+body).digest('hex')}}),env)
+ return r.status
+ }
+ await call('shop?shop=loja',undefined,'',403)
+ assert.equal(await post('purchase_approved',{},'wrong'),403)
+ assert.equal(await post('purchase_approved',{amount:1}),422)
+ assert.equal(await post('purchase_refused',{status:'refused'}),200)
+ assert.equal((await panel()).active,false)
+ assert.equal(await post('purchase_approved'),200)
+ const first=await panel()
+ assert.equal(first.active,true)
+ await call('shop?shop=loja')
+ assert.equal(await post('purchase_approved'),200)
+ assert.deepEqual(await panel(),first)
+ const renewal={id:'second',callback:null,paidAt:new Date().toISOString()}
+ assert.equal(await post('subscription_renewed',renewal),200)
+ assert.ok((await panel()).validUntil>first.validUntil)
+ await post('subscription_canceled',renewal)
+ assert.equal((await panel()).state,'cancelled')
+ assert.equal((await panel()).active,true)
+ await post('refund',renewal)
+ await post('subscription_renewed',renewal)
+ assert.equal((await panel()).active,false)
+ }
 })
 

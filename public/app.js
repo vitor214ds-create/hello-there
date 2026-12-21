@@ -13,19 +13,29 @@ const btn=(act,label,cls='light',v='')=>`<button type="button" class="${cls}" da
 const link=(url,text,cls='dark')=>`<a class="btn ${cls}" href="${x(url)}">${text}</a>`
 const inp=(label,name,value='',attrs='required')=>`<label>${label}<input name="${name}" value="${x(value)}" ${attrs}></label>`
 const submit=label=>`<div class="error" role="alert"></div><button class="dark wide">${label} ${icon('arrow')}</button>`
+const fees=[2990,4990,7990]
 const plans=['Solo','Equipe','Gestão']
 function cards(change=false){
- return `<div class="grid">${plans.map((name,i)=>`<div class="card ${i===1?'dark':''}"><h3>${name}</h3><div class="big">R$ 0 <small>/ piloto</small></div><div class="features">${[
+ return `<div class="grid">${plans.map((name,i)=>`<div class="card ${i===1?'dark':''}"><h3>${name}</h3><div class="big">${price(fees[i])} <small>/ mês</small></div><div class="features">${[
  ['1 profissional','Até 5 serviços','Agenda e bloqueios','Resposta via WhatsApp¹'],
  ['Até 4 profissionais','Até 15 serviços','Tudo do Solo','Filtro por profissional'],
  ['Até 12 profissionais','Até 40 serviços','Tudo do Equipe','Receita e volume mensais']
- ][i].map(a=>`<div>${icon('check')} ${a}</div>`).join('')}</div>${change?btn('plan',panel.d.plan===i?'Plano atual':'Escolher '+name,'mint wide',i):link('/criar?plano='+i,'Começar no '+name,i===1?'mint wide':'light wide')}</div>`).join('')}</div>
- <p class="gap">¹ A resposta automática depende da conexão com a API oficial da Meta. As regras e tarifas do WhatsApp são independentes do piloto.</p>`
+ ][i].map(a=>`<div>${icon('check')} ${a}</div>`).join('')}</div>${change?(panel.d.plan===i?'<b>Plano atual</b>':''):link('/criar?plano='+i,'Começar no '+name,i===1?'mint wide':'light wide')}</div>`).join('')}</div>
+ <p class="gap">¹ A resposta automática depende da conexão com a API oficial da Meta. As regras e tarifas do WhatsApp são independentes da mensalidade.</p>`
 }
 let timer,revision=0,panel,shop,slug,book={},step=0,tab='agenda',filter='',demo=false
 function notify(m){$('#flash').textContent=m;clearTimeout(timer);timer=setTimeout(()=>$('#flash').textContent='',4200)}
 function fail(err,container=app){let e=container.querySelector('.error');if(!e)return notify(err.message);e.textContent=err.message;e.scrollIntoView({block:'nearest'})}
+const cloudBase=typeof window==='undefined'?'':window.ZB_API
 async function request(path,body){
+ if(cloudBase){
+ const headers={'Content-Type':'application/json','X-ZB':sessionStorage.getItem('zb')||''}
+ const r=await fetch(cloudBase+'/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined})
+ if(r.headers.has('X-ZB'))sessionStorage.setItem('zb',r.headers.get('X-ZB'))
+ const data=await r.json()
+ if(!r.ok){let e=new Error(data.error||'Serviço indisponível.');e.status=r.status;throw e}
+ return data
+ }
  const r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Servidor indisponível. Esta tela precisa da API da agenda.')
  const data=await r.json()
@@ -34,13 +44,13 @@ async function request(path,body){
 }
 function home(){
  app.innerHTML=`<div class="wrap"><nav>${brand}<div class="row"><a class="desktop" href="#planos">Planos</a>${link('/painel','Entrar '+icon('arrow'),'light')}</div></nav>
- <section class="hero"><div><span class="tag">Piloto gratuito · 100 barbearias</span>
+ <section class="hero"><div><span class="tag">Agendamento para barbearias</span>
  <h1>Você cuida<br>do corte.<br><em>A gente cuida<br>da agenda.</em></h1>
  <p>Compartilhe um link no WhatsApp. Seu cliente escolhe o serviço, o barbeiro e o horário livre, sem instalar nada.</p>
  <div class="row actions">${link('/criar','Criar minha agenda '+icon('arrow'))}${link('/exemplo','Ver exemplo','light')}</div></div>
  <div class="photo"><div class="float"><div class="between"><div class="row"><span class="badge">${icon('check')}</span><div><small>Exemplo de reserva</small><br><b>Corte + barba</b></div></div><strong>14:30</strong></div></div></div></section></div>
  <section class="band"><div class="wrap grid">${[['chat','Uma mensagem','Conecte a API oficial para responder com o link ou copie a mensagem e envie por conta própria.'],['calendar','Um horário livre','O tempo de cada serviço entra na conta. Duas pessoas não reservam a mesma cadeira ao mesmo tempo.'],['team','Uma agenda por equipe','Confira os atendimentos do dia, reserve pausas e marque os serviços concluídos.']].map(([i,h,d])=>`<div>${icon(i)}<h3>${h}</h3><p>${d}</p></div>`).join('')}</div></section>
- <section class="wrap plans" id="planos"><p class="eyebrow">Sem cartão de crédito</p><h2>Escolha pelo tamanho da equipe.</h2><p>Os três planos são gratuitos durante o piloto. Nenhuma cobrança automática.</p>${cards()}</section>
+ <section class="wrap plans" id="planos"><p class="eyebrow">Assinaturas mensais</p><h2>Escolha pelo tamanho da equipe.</h2><p>Renovação mensal pela Cakto até o cancelamento. O cadastro por si só não gera cobrança.</p>${link('/simular','Simular pagamento','light')}<p></p>${cards()}</section>
  <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer>`
  if(location.hash==='#planos')$('#planos').scrollIntoView()
 }
@@ -49,8 +59,8 @@ function auth(create){
  const selected=Number(new URLSearchParams(location.search).get('plano')||0)
  entry(create?`<h2>Crie sua agenda</h2><p>Você poderá revisar os horários e preços antes de divulgar o link.</p>
  <form id="register" class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
- <label>Plano do piloto<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · R$ 0</option>`).join('')}</select></label>
- ${submit('Criar agenda gratuita')}</form>${link('/entrar','Já tenho uma chave','light')}`:
+ <label>Plano mensal<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · ${price(fees[i])}/mês</option>`).join('')}</select></label>
+ ${submit('Criar conta sem cobrança')}</form>${link('/entrar','Já tenho uma chave','light')}`:
  `<h2>Acessar painel</h2><p>Use a chave privada entregue na criação da sua agenda.</p><form id="login" class="stack">${inp('Chave da barbearia','key','','type="password" required autocomplete="current-password"')}${submit('Entrar')}</form>${link('/criar','Criar uma barbearia','light')}`)
 }
 function keyPage(key){
@@ -131,7 +141,7 @@ function whatsapp(){
  <p>Requer número já configurado na Cloud API da Meta e aplicativo próprio da barbearia. Uma mensagem recebida gera uma resposta com o link, com pausa de 30 minutos por contato. A equipe deve acompanhar os pedidos de atendimento humano.</p>
  ${panel.lastsend?`<small>Última resposta aceita pela Meta em ${new Date(panel.lastsend).toLocaleString('pt-BR')}</small>`:''}
  ${panel.waerror?`<div class="error">${x(panel.waerror)}</div>`:''}
- ${panel.cloud?`<div class="info">Callback do webhook<br>${x(location.origin)}/api/hook/${panel.slug}</div>
+ ${panel.cloud?`<div class="info">Callback do webhook<br>${x(cloudBase||location.origin+'/api')}/hook/${panel.slug}</div>
  <details><summary>${panel.wa?'Substituir credenciais':'Conectar número'}</summary><form class="stack gap" id="wa">
  ${inp('ID do número de telefone da Meta','phoneId','','required inputmode="numeric"')}${inp('Token de acesso da Meta','token','','required type="password" autocomplete="off"')}${inp('Chave secreta do aplicativo Meta','secret','','required type="password" autocomplete="off"')}${submit('Validar com a Meta')}</form></details>`:'<div class="info">O operador precisa configurar a URL HTTPS e a chave de proteção no servidor para habilitar a conexão. A mensagem manual já está disponível.</div>'}
  ${panel.wa?btn('disconnect','Desconectar WhatsApp','light danger'):''}</div></div>`
@@ -139,7 +149,8 @@ function whatsapp(){
 function dashboard(){
  app.innerHTML=`<div class="shell"><nav>${brand}<div class="row"><span class="tag desktop">${plans[panel.d.plan]}</span>${btn('logout','Sair','tiny light')}</div></nav>
  <div class="tabs">${[['agenda','Agenda','calendar'],['settings','Barbearia','edit'],['whatsapp','WhatsApp','chat'],['plans','Planos','team']].map(([id,name,i])=>btn('tab',icon(i)+name,id===tab?'active':'',id)).join('')}</div>
- <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Planos do piloto</h2><p>Sem cobrança. Ao mudar, confira se a quantidade de serviços e profissionais cabe no novo plano.</p>${cards(true)}`}</div>`
+ ${panel.bill?'<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+price(fees[panel.d.plan])+'/mês</strong><p>'+(panel.bill.active?(panel.bill.state==='cancelled'?'Renovação cancelada. ':'')+'Acesso até '+new Date(panel.bill.validUntil).toLocaleDateString('pt-BR'):panel.bill.url?'Aguardando pagamento. Após pagar, atualize o painel.':'Agenda pública inativa. Aguarde a liberação pelo suporte.')+'</p>'+(panel.bill.url?link(panel.bill.url,'Assinar pela Cakto'):'')+btn('refresh','Verificar assinatura','light')+'</section>':''}
+ <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Assinatura mensal</h2><p>Para alterar seu plano, entre em contato com o suporte.</p>${cards(true)}`}</div>`
 }
 async function refresh(day=panel?.day){
  const rev=++revision
@@ -175,7 +186,8 @@ document.addEventListener('click',async e=>{
  case 'block':return pop('Bloquear horário',`<form id="block" class="stack"><label>Profissional<select name="barber">${panel.d.team.map(t=>`<option value="${t.id}">${x(t.name)}</option>`).join('')}</select></label>${inp('Data','day',panel.day,'type="date" required')}${inp('Início','start','12:00','type="time" required step="900"')}${inp('Minutos','duration',60,'type="number" required min="15" step="15"')}${submit('Bloquear')}</form>`)
  case 'cancel':case 'done':return ask(act==='done'?'Concluir atendimento?':'Liberar esse horário?',act,v,'O registro será atualizado e os dados pessoais dessa reserva serão removidos.')
  case 'disconnect':return ask('Desconectar WhatsApp?',act,v,'A chave salva será removida e as respostas automáticas vão parar.')
- case 'plan':return ask('Usar o plano '+plans[v]+'?',act,v,'A alteração é gratuita durante o piloto.')
+ case 'simulate':return simulate(+v)
+ case 'approved':case 'refused':return simulate(+v,act)
  default:return
  }
  await booking()
@@ -238,8 +250,16 @@ document.addEventListener('submit',async e=>{
  else fail(err,f)
  }finally{button.disabled=false}
 })
+function simulate(i=0,result=''){
+ entry(`<span class="tag">Simulação · sem dinheiro real</span><h2>Assinatura mensal</h2>
+ <div class="row">${plans.map((n,j)=>btn('simulate',n,i===j?'dark':'light',j)).join('')}</div>
+ <div class="card"><h3>ZBarberPlus ${plans[i]}</h3><div class="big">${price(fees[i])} <small>/ mês</small></div><p>Na contratação real, a assinatura se renova até o cancelamento.</p></div>
+ ${result?'<div class="info"><b>'+(result==='approved'?'Pagamento aprovado na simulação':'Pagamento recusado na simulação')+'</b><p>Nenhuma cobrança ou ativação real.</p></div>'+btn('simulate','Testar novamente','dark',i):btn('approved','Simular aprovação','mint',i)+btn('refused','Simular recusa','light',i)}
+ ${link('/exemplo','Experimentar a agenda','light')}`)
+}
 async function start(){
- const path=location.pathname
+ const path=location.pathname.replace(/\.html$/,'').replace(/\/$/,'')
+ if(path==='/simular')return simulate()
  if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
  if(path==='/painel'){if(location.hash==='#settings')tab='settings';return refresh()}
  if(path==='/cancelar')return entry(`<h2>Cancelar reserva?</h2><p>O horário voltará a ficar disponível para outras pessoas.</p><form id="cancelSelf">${submit('Confirmar cancelamento')}</form>`)

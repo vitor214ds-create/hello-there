@@ -1,3 +1,4 @@
+import {billing,receive} from './billing.js'
 import {connect,webhook} from './whatsapp.js'
 const encode=s=>new TextEncoder().encode(s)
 export const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',encode(s)))].map(n=>n.toString(16).padStart(2,'0')).join('')
@@ -41,6 +42,7 @@ async function limit(req,env,kind,max){
 async function api(req,env,u){
  const path=u.pathname.slice(5),get=req.method==='GET',q=k=>u.searchParams.get(k)
  check(get||req.method==='POST','Método inválido.',405)
+ if(path==='cakto')return receive(req,env)
  if(path.startsWith('hook/'))return webhook(req,env,u,path.slice(5))
  let b={}
  if(!get){
@@ -90,20 +92,23 @@ async function api(req,env,u){
  await db('SELECT shops.* FROM shops JOIN sessions ON sessions.shop=shops.slug WHERE sessions.hash=? AND sessions.expires>?',session,Date.now()).first()
  check(shop,pub?'Barbearia não encontrada.':'Entre com a chave da barbearia.',pub?404:401)
  const {slug,version}=shop,d=JSON.parse(shop.settings)
+ const bill=env.LOCAL_TEST==='1'?null:await billing(env,slug,d.plan)
+ if(pub&&bill&&!bill.active)check(false,'Agenda aguardando ativação da assinatura.',403)
  if(path==='shop'&&get)return json({d,version,today:date()})
  if(path==='panel'&&get){
  const day=q('day')||date();check(dayOK(day),'Data inválida.')
  const visits=(await db("SELECT id,day,start,end,barber,staff,service,price,name,phone,status FROM visits WHERE shop=? AND day=? AND status!='cancelled' ORDER BY start",slug,day).all()).results
  const report=d.plan===2?await db("SELECT count(*) AS total,coalesce(sum(price),0) AS revenue FROM visits WHERE shop=? AND day>=? AND day<? AND status='done'",slug,day.slice(0,7)+'-01',day.slice(0,7)+'-32').first():null
- return json({d,day,today:date(),slug,version,visits,report,wa:!!shop.wa,verified:!!shop.verified,lastsend:shop.lastsend,waerror:shop.waerror,cloud:!!(env.WA_KEY&&env.PUBLIC_URL)})
+ return json({bill,d,day,today:date(),slug,version,visits,report,wa:!!shop.wa,verified:!!shop.verified,lastsend:shop.lastsend,waerror:shop.waerror,cloud:!!(env.WA_KEY&&env.PUBLIC_URL)})
  }
  if(path==='settings'&&!get){
  check(Number.isInteger(b.version),'Versão inválida.')
  const next=settings(b.d)
+ check(!bill||next.plan===d.plan,'Mudança de assinatura requer atualização na Cakto.',403)
  const row=await db('UPDATE shops SET settings=?,version=version+1 WHERE slug=? AND version=? RETURNING version',JSON.stringify(next),slug,b.version).first()
  check(row,'Configuração alterada em outra aba. Atualize.',409);return json(row)
  }
- if(path==='whatsapp'&&!get){await limit(req,env,path,12);return json(await connect(env,shop,b))}
+ if(path==='whatsapp'&&!get){check(!bill||bill.active||b.disconnect,'Assinatura inativa.',403);await limit(req,env,path,12);return json(await connect(env,shop,b))}
  if(path==='status'&&!get){
  check(['cancelled','done'].includes(b.status),'Ação inválida.')
  const row=await db("UPDATE visits SET status=?,name=NULL,phone=NULL WHERE shop=? AND id=? AND (status='booked' OR (status='blocked' AND ?='cancelled')) RETURNING id",b.status,slug,str(b.id),b.status).first()

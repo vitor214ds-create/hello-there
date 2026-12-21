@@ -40,3 +40,14 @@ test('Painel, equipe e opções de integração',()=>{
  }
 })
 
+test('Simulação de mensalidades sem acesso à rede',async()=>{
+ const {app,click}=render(src,'/simular')
+ for(const [i,price] of ['29,90','49,90','79,90'].entries()){
+ await click('simulate',String(i))
+ assert.ok(app.innerHTML.includes(price))
+ await click('approved',String(i))
+ assert.match(app.innerHTML,/aprovado na simulação/)
+ await click('refused',String(i))
+ assert.match(app.innerHTML,/recusado na simulação/)
+ }
+})

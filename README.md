@@ -22,7 +22,13 @@ Abra http://127.0.0.1:4173/exemplo para uma reserva fictícia ou http://127.0.0.
 4. No painel, escolha a data e clique em Atualizar. Conclua ou cancele o atendimento. O valor realizado soma os serviços marcados como concluídos, sem conciliação de pagamentos.
 5. Em **WhatsApp** copie a mensagem para enviar manualmente enquanto prepara a integração. Um link de localhost só funciona no mesmo aparelho.
 
-## Piloto sem cobrança
+## Assinaturas mensais
+
+Solo R$ 29,90, Equipe R$ 49,90 e Gestão R$ 79,90. /simular é uma simulação isolada. /exemplo permite testar a reserva. Para executar testes locais de agenda sem assinatura use LOCAL_TEST=1 npm run dev exclusivamente em desenvolvimento. Nunca habilite LOCAL_TEST em produção.
+
+No Lovable, o banco PostgreSQL usa supabase/agenda.sql e a função agenda. A origem pública precisa constar em PUBLIC_URL. No ambiente Cloudflare alternativo, use schema.sql. Sincronize worker.js, billing.js e whatsapp.js em supabase/functions/agenda/ antes do deploy. Configure o webhook do produto apontando para a função agenda/cakto ou /api/cakto no Worker. Guarde CAKTO_SECRET no gerenciador de segredos, valide o evento assinado e só então defina CAKTO_LIVE=true. Sempre inicie o checkout pelo painel para incluir o callback da conta. A ativação exige pedido pago validado. Nunca distribua links de pagamento sem vínculo. Confira a primeira renovação real, cancelamento, estorno, conciliação e limpeza periódica antes de abrir vendas.
+
+## Recursos
 
 | Plano | Profissionais | Serviços | Recursos |
 | --- | ---: | ---: | --- |
@@ -30,7 +36,7 @@ Abra http://127.0.0.1:4173/exemplo para uma reserva fictícia ou http://127.0.0.
 | Equipe | 4 | 15 | Recursos do Solo e filtro de profissional |
 | Gestão | 12 | 40 | Recursos do Equipe e total de atendimentos e receita mensal |
 
-Há um limite de 100 barbearias cadastradas, sem cobrança nem migração automática. Novos cadastros são públicos. Para piloto fechado, restrinja o registro por convite antes de divulgar. O número de barbearias não mede o consumo da infraestrutura. Monitore [Workers](https://developers.cloudflare.com/workers/platform/limits/), [D1](https://developers.cloudflare.com/d1/platform/pricing/) e [Meta](https://business.whatsapp.com/products/platform-pricing). Evite planos pagos e provedores intermediários se o orçamento for zero.
+Há um limite de 100 barbearias cadastradas. Novos cadastros são públicos. Para piloto fechado, restrinja o registro por convite antes de divulgar. O número de barbearias não mede o consumo da infraestrutura. Monitore [Workers](https://developers.cloudflare.com/workers/platform/limits/), [D1](https://developers.cloudflare.com/d1/platform/pricing/) e [Meta](https://business.whatsapp.com/products/platform-pricing). Evite planos pagos e provedores intermediários se o orçamento for zero.
 
 ## Hospedagem proposta em Workers Free e D1
 

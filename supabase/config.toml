@@ -1,0 +1,2 @@
+[functions.agenda]
+verify_jwt = false

@@ -44,6 +44,7 @@ export async function webhook(req,env,u,slug){
  check(Number(req.headers.get('Content-Length'))<=1048576,'Evento muito grande.',413)
  const raw=await req.arrayBuffer()
  check(raw.byteLength<=1024*1024&&await signature(secret,raw,req.headers.get('X-Hub-Signature-256')),'Assinatura inválida.',403)
+ if(env.LOCAL_TEST!=='1'&&!await db("SELECT shop FROM billing WHERE shop=? AND valid_until>? AND state IN ('active','cancelled')",slug,Date.now()).first())return new Response('ok')
  const payload=JSON.parse(new TextDecoder().decode(raw))
  const name=JSON.parse(shop.settings).name
  for(const entry of payload.entry||[])for(const change of entry.changes||[]){

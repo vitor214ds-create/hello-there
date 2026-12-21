@@ -1,0 +1,46 @@
+// @ts-nocheck
+import postgres from "npm:postgres@3.4.7"
+import worker from "./worker.js"
+
+const sql=postgres(Deno.env.get('SUPABASE_DB_URL'),{prepare:false,max:2,idle_timeout:8,connect_timeout:8})
+const DB={prepare(query){return {bind(...args){
+ let n=0
+ const q=query.replace(/\?/g,()=>'$'+(++n)).replace(/\bend\b/g,'"end"')
+ .replace(/\b(shops|sessions|visits|limits|billing|payments|replies)\b/g,'zb.$1')
+ .replace('count=count+1','count=limits.count+1')
+ .replace('INSERT OR IGNORE INTO zb.replies','INSERT INTO zb.replies')
+ .replace(/(INSERT INTO zb.replies.*) RETURNING id/,'$1 ON CONFLICT DO NOTHING RETURNING id')
+ const run=async()=>{
+ try{
+ const rows=await sql.unsafe(q,args)
+ return rows.map(r=>{
+ for(const k of ['count','total','revenue','start','end','version','verified','lastsend','plan','valid_until','paid_at'])if(r[k]!=null)r[k]=Number(r[k])
+ return r
+ })
+ }catch(err){if(err.code==='23P01')throw Error('SLOT_BUSY');throw err}
+ }
+ return {run,first:async()=>(await run())[0],all:async()=>({results:await run()})}
+}}}}
+const allowed=['https://id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app',Deno.env.get('PUBLIC_URL')]
+Deno.serve(async req=>{
+ const origin=req.headers.get('origin')||''
+ const path=new URL(req.url).pathname.replace(/^.*?\/agenda\//,'/')
+ const hook=path==='/cakto'||path.startsWith('/hook/')
+ if(!hook&&!allowed.includes(origin))return new Response('Origem inválida',{status:403})
+ const headers=new Headers({'Access-Control-Allow-Origin':allowed.includes(origin)?origin:'null','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'content-type,x-zb','Access-Control-Expose-Headers':'X-ZB','Vary':'Origin'})
+ if(req.method==='OPTIONS')return new Response(null,{headers})
+ const h=new Headers(req.headers)
+ h.delete('cookie')
+ if(!hook)h.set('cookie','zb='+(h.get('x-zb')||''))
+ h.set('CF-Connecting-IP',req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||'unknown')
+ const url=new URL(req.url)
+ const api=new Request((hook?url.origin:origin)+'/api'+path+url.search,{method:req.method,headers:h,body:req.body})
+ const env={DB,PUBLIC_URL:Deno.env.get('PUBLIC_URL'),WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE')}
+ const result=await worker.fetch(api,env)
+ const cookie=result.headers.get('set-cookie')
+ if(cookie)headers.set('X-ZB',cookie.split(';')[0].slice(3))
+ headers.set('Content-Type',result.headers.get('Content-Type')||'application/json')
+ headers.set('Cache-Control','no-store')
+ return new Response(result.body,{status:result.status,headers})
+})
+
