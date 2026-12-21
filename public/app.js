@@ -1,0 +1,256 @@
+
+const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal')
+const x=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const price=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+const pad=n=>String(n).padStart(2,'0'),time=n=>pad(Math.floor(n/60))+':'+pad(n%60)
+const minutes=s=>Number(s.split(':')[0])*60+Number(s.split(':')[1])
+const add=(day,n)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10)
+const fmt=(d,o={weekday:'short',day:'numeric',month:'short'})=>new Date(d+'T12:00Z').toLocaleDateString('pt-BR',{...o,timeZone:'UTC'})
+const icons={arrow:'M4 12h16m-7-7 7 7-7 7',back:'M20 12H4m7 7-7-7 7-7',check:'M4 12l5 5L20 6',calendar:'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M8 15h3',chat:'M20 15a8 8 0 1 0-15 1l-2 5 6-1a8 8 0 0 0 11-5M9 10h6m-6 4h3',team:'M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M1 21a7 7 0 0 1 14 0M16 4q7 4 0 8m1 3q5 0 5 6',copy:'M8 8h13v13H8zM4 16H3V3h13v1',edit:'M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4',plus:'M12 4v16M4 12h16',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2'}
+const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[k]}"/></svg>`
+const brand='<a class="brand" href="/"><img src="/mark.svg" alt="">ZBarberPlus</a>'
+const btn=(act,label,cls='light',v='')=>`<button type="button" class="${cls}" data-act="${act}" data-v="${x(v)}">${label}</button>`
+const link=(url,text,cls='dark')=>`<a class="btn ${cls}" href="${x(url)}">${text}</a>`
+const inp=(label,name,value='',attrs='required')=>`<label>${label}<input name="${name}" value="${x(value)}" ${attrs}></label>`
+const submit=label=>`<div class="error" role="alert"></div><button class="dark wide">${label} ${icon('arrow')}</button>`
+const plans=['Solo','Equipe','Gestão']
+function cards(change=false){
+ return `<div class="grid">${plans.map((name,i)=>`<div class="card ${i===1?'dark':''}"><h3>${name}</h3><div class="big">R$ 0 <small>/ piloto</small></div><div class="features">${[
+ ['1 profissional','Até 5 serviços','Agenda e bloqueios','Resposta via WhatsApp¹'],
+ ['Até 4 profissionais','Até 15 serviços','Tudo do Solo','Filtro por profissional'],
+ ['Até 12 profissionais','Até 40 serviços','Tudo do Equipe','Receita e volume mensais']
+ ][i].map(a=>`<div>${icon('check')} ${a}</div>`).join('')}</div>${change?btn('plan',panel.d.plan===i?'Plano atual':'Escolher '+name,'mint wide',i):link('/criar?plano='+i,'Começar no '+name,i===1?'mint wide':'light wide')}</div>`).join('')}</div>
+ <p class="gap">¹ A resposta automática depende da conexão com a API oficial da Meta. As regras e tarifas do WhatsApp são independentes do piloto.</p>`
+}
+let timer,revision=0,panel,shop,slug,book={},step=0,tab='agenda',filter='',demo=false
+function notify(m){$('#flash').textContent=m;clearTimeout(timer);timer=setTimeout(()=>$('#flash').textContent='',4200)}
+function fail(err,container=app){let e=container.querySelector('.error');if(!e)return notify(err.message);e.textContent=err.message;e.scrollIntoView({block:'nearest'})}
+async function request(path,body){
+ const r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Servidor indisponível. Esta tela precisa da API da agenda.')
+ const data=await r.json()
+ if(!r.ok){let e=new Error(data.error);e.status=r.status;throw e}
+ return data
+}
+function home(){
+ app.innerHTML=`<div class="wrap"><nav>${brand}<div class="row"><a class="desktop" href="#planos">Planos</a>${link('/painel','Entrar '+icon('arrow'),'light')}</div></nav>
+ <section class="hero"><div><span class="tag">Piloto gratuito · 100 barbearias</span>
+ <h1>Você cuida<br>do corte.<br><em>A gente cuida<br>da agenda.</em></h1>
+ <p>Compartilhe um link no WhatsApp. Seu cliente escolhe o serviço, o barbeiro e o horário livre, sem instalar nada.</p>
+ <div class="row actions">${link('/criar','Criar minha agenda '+icon('arrow'))}${link('/exemplo','Ver exemplo','light')}</div></div>
+ <div class="photo"><div class="float"><div class="between"><div class="row"><span class="badge">${icon('check')}</span><div><small>Exemplo de reserva</small><br><b>Corte + barba</b></div></div><strong>14:30</strong></div></div></div></section></div>
+ <section class="band"><div class="wrap grid">${[['chat','Uma mensagem','Conecte a API oficial para responder com o link ou copie a mensagem e envie por conta própria.'],['calendar','Um horário livre','O tempo de cada serviço entra na conta. Duas pessoas não reservam a mesma cadeira ao mesmo tempo.'],['team','Uma agenda por equipe','Confira os atendimentos do dia, reserve pausas e marque os serviços concluídos.']].map(([i,h,d])=>`<div>${icon(i)}<h3>${h}</h3><p>${d}</p></div>`).join('')}</div></section>
+ <section class="wrap plans" id="planos"><p class="eyebrow">Sem cartão de crédito</p><h2>Escolha pelo tamanho da equipe.</h2><p>Os três planos são gratuitos durante o piloto. Nenhuma cobrança automática.</p>${cards()}</section>
+ <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer>`
+ if(location.hash==='#planos')$('#planos').scrollIntoView()
+}
+function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','Início','light')}</nav><section class="entry stack">${html}</section></div>`}
+function auth(create){
+ const selected=Number(new URLSearchParams(location.search).get('plano')||0)
+ entry(create?`<h2>Crie sua agenda</h2><p>Você poderá revisar os horários e preços antes de divulgar o link.</p>
+ <form id="register" class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
+ <label>Plano do piloto<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · R$ 0</option>`).join('')}</select></label>
+ ${submit('Criar agenda gratuita')}</form>${link('/entrar','Já tenho uma chave','light')}`:
+ `<h2>Acessar painel</h2><p>Use a chave privada entregue na criação da sua agenda.</p><form id="login" class="stack">${inp('Chave da barbearia','key','','type="password" required autocomplete="current-password"')}${submit('Entrar')}</form>${link('/criar','Criar uma barbearia','light')}`)
+}
+function keyPage(key){
+ entry(`<h2>Agenda criada!</h2><p>Guarde esta chave no seu gerenciador de senhas. Ela só aparece agora e dá acesso aos dados de clientes. Não envie pelo WhatsApp.</p><code class="info">${key}</code>${btn('copy','Copiar chave '+icon('copy'),'light',key)}<form id="saved" class="stack"><label class="tick"><input required type="checkbox">Já guardei minha chave. Sei que não há recuperação automática.</label>${submit('Configurar serviços')}</form>`)
+}
+function pop(title,content){
+ modal.innerHTML=`<div class="between"><h3>${title}</h3>${btn('close','Fechar','tiny light')}</div>${content}`
+ modal.showModal()
+}
+function privacy(){pop('Uso de dados','<p>A barbearia recebe nome e telefone para organizar a reserva e entrar em contato sobre o atendimento. Esses dados são removidos ao concluir ou cancelar, ou após 30 dias da data agendada na limpeza diária.</p><p>Guarde o link de cancelamento em sigilo. Para correções, procure a barbearia. O painel usa um cookie de sessão por até sete dias. A integração opcional envia a resposta pelo WhatsApp da Meta.</p>')}
+const example={name:'Barbearia Central',team:[{id:'p1',name:'Rafa'},{id:'p2',name:'Bruno'}],services:[{name:'Corte',duration:45,price:4500},{name:'Barba',duration:30,price:3000},{name:'Corte + barba',duration:60,price:6500}],days:[1,2,3,4,5,6]}
+const pick=(action,i,a,b,c)=>btn(action,`<span>${x(a)}<br><small>${x(b)}</small></span><span>${c} ${icon('arrow')}</span>`,'choice',i)
+async function booking(){
+ const rev=++revision
+ const d=shop.d,s=d.services[book.service],staff=d.team.find(t=>t.id===book.barber)
+ const heads=['Escolha o serviço','Quem vai atender?','Escolha o horário','Confirme a reserva']
+ const summary=`${x(s?.name)} · ${x(staff?.name)}<br>${fmt(book.day)} às ${time(book.start||0)} · ${s?.duration} min · ${price(s?.price||0)}`
+ app.innerHTML=`<div class="booking stack"><div class="cover"><span class="tag">${demo?'Exemplo fictício':'Agendamento online'}</span><h2>${x(d.name)}</h2><small>${x(d.address||'Horários de Brasília')}</small></div>
+ <div class="between">${step?btn('back',icon('back')+' Voltar','tiny'):''}<small>Etapa ${step+1} de 4</small></div>
+ <div class="progress"><div style="width:${(step+1)*25}%"></div></div><h3>${heads[step]}</h3>
+ ${step===0?d.services.map((s,i)=>pick('service',i,s.name,s.duration+' minutos',price(s.price))).join(''):step===1?d.team.map(t=>pick('staff',t.id,t.name,s.name,'')).join(''):step===2?`
+ <p>${x(s.name)} com ${x(staff.name)} · ${s.duration} min</p>
+ <label>Data · horário de Brasília<input id="date" type="date" min="${shop.today}" max="${add(shop.today,60)}" value="${book.day}"></label>
+ <div class="days">${Array.from({length:Math.min(7,61-Math.round((Date.parse(book.day)-Date.parse(shop.today))/86400000))},(_,i)=>{let a=add(book.day,i);return btn('day',`${fmt(a,{weekday:'short'})}<strong>${a.slice(-2)}</strong>`,i?'light':'dark',a)}).join('')}</div>
+ <div id="slots">Buscando horários…</div>`:`
+ <div class="info">${summary}</div>
+ <form class="stack" id="book">${demo?'<p>Simulação sem envio de dados.</p>':inp('Seu nome','name','','required minlength="2" maxlength="60" autocomplete="name"')+inp('Celular com DDD','phone','','required type="tel" maxlength="16" placeholder="(11) 99999-9999"')+'<small>Usaremos estes dados para a reserva e o contato da barbearia. Pagamento no local.</small>'}
+ ${submit(demo?'Simular reserva':'Confirmar horário')}</form>`}
+ <div class="between"><small>Agenda por ZBarberPlus</small>${btn('privacy','Privacidade','tiny')}</div>${demo?link('/criar','Criar minha agenda','mint'):''}</div>`
+ if(step===2){
+ try{
+ const result=demo?{slots:d.days.includes(new Date(book.day).getUTCDay())?[540,630,780,840,945,1020].filter(m=>Date.parse(book.day+'T00:00:00-03:00')+m*60000>Date.now()):[]}:
+ await request('slots?'+new URLSearchParams({shop:slug,day:book.day,barber:book.barber,service:book.service}))
+ if(rev!==revision)return
+ if(!demo&&result.version!==shop.version)return location.reload()
+ $('#slots').innerHTML=result.slots.length?`<div class="slots">${result.slots.map(n=>btn('time',time(n),'slot',n)).join('')}</div>`:'<div class="info">Sem horários disponíveis. Escolha outra data.</div>'
+ }catch(e){if(rev===revision)$('#slots').textContent=e.message}
+ }
+}
+
+
+const url=()=>location.origin+'/a/'+panel.slug
+const weekdays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
+function agenda(){
+ const {d,visits,day,report}=panel,visible=visits.filter(v=>!filter||v.barber===filter)
+ const list=visible.filter(v=>v.status!=='blocked')
+ const done=list.filter(v=>v.status==='done')
+ return `<div class="between"><h2>Minha agenda</h2><div class="row">${btn('block',icon('clock')+' Bloquear','light')}${btn('new',icon('plus')+' Agendar','dark')}</div></div>
+ <div class="between gap"><div class="row">${btn('move','‹ Anterior','tiny light',-1)}${btn('today','Hoje','tiny light')}${btn('move','Próximo ›','tiny light',1)}</div><div class="row"><label>Data<input type="date" id="panelDay" value="${day}"></label>${d.plan>0?`<label>Profissional<select id="filter"><option value="">Todos</option>${d.team.map(t=>`<option ${filter===t.id?'selected':''} value="${t.id}">${x(t.name)}</option>`).join('')}</select></label>`:''}</div></div>
+ <div class="metrics gap">${[['Reservas',list.length],['Concluídos',done.length],['Realizado',price(done.reduce((a,b)=>a+b.price,0))]].map(([k,n])=>`<div class="card"><small>${k}</small><div class="big">${n}</div></div>`).join('')}</div>
+ <div class="card gap"><div class="between"><b>${fmt(day)} · Brasília</b>${btn('refresh','Atualizar','tiny light')}</div>
+ ${visible.map(v=>`<div class="item"><div><b>${time(v.start)}</b><br><small>até ${time(v.end)}</small></div><div><b>${x(v.name||v.service)}</b><br><small>${x(v.staff)} ${v.name?' · '+x(v.service):''} ${v.status==='blocked'?'':' · '+price(v.price)}</small>
+ ${v.phone?`<br><a href="https://wa.me/55${v.phone}" target="_blank" rel="noopener noreferrer">${icon('chat')} ${v.phone}</a>`:''}</div><div class="row">${v.status==='done'?'<span class="tag">Concluído</span>':(v.status==='booked'?btn('done','Concluir','mint tiny',v.id):'')+btn('cancel',v.status==='blocked'?'Liberar':'Cancelar','light danger tiny',v.id)}</div></div>`).join('')||'<p class="gap">Nenhum horário registrado para esta seleção.</p>'}</div>
+ ${report?`<div class="info gap">Equipe inteira em ${fmt(day,{month:'long',year:'numeric'})} · ${report.total} serviços concluídos · <b>${price(report.revenue)}</b></div>`:''}
+ <div class="card gap"><h3>Link da sua barbearia</h3><p>Revise os serviços e os preços antes de divulgar.</p><div class="row">${btn('copy',icon('copy')+' Copiar link','dark',url())}<a href="${url()}" target="_blank" rel="noopener">Ver agenda pública ↗</a></div></div>`
+}
+function serviceRow(s){
+ return `<div class="line">${inp('Serviço','service',s.name,'required minlength="2" maxlength="48"')}${inp('Minutos','duration',s.duration,'type="number" required min="15" step="15" max="360"')}${inp('Valor (R$)','price',s.price/100,'type="number" required min="0" max="10000" step=".01"')}${btn('remove','Excluir','tiny danger')}</div>`
+}
+function teamRow(t){
+ return `<div class="row"><input aria-label="Profissional" style="flex:1" required minlength="2" maxlength="38" name="staff" data-id="${t.id}" value="${x(t.name)}">${btn('remove','Excluir','tiny danger')}</div>`
+}
+function settingsView(){
+ const d=panel.d
+ return `<h2>Minha barbearia</h2><form class="stack" id="settings">
+ <div class="card stack">${inp('Nome público','name',d.name,'required maxlength="60"')}${inp('Endereço ou referência','address',d.address,'maxlength="120"')}
+ <div class="pair">${inp('Abertura','open',time(d.open),'type="time" required step="900"')}${inp('Fechamento','close',time(d.close),'type="time" required step="900"')}</div>
+ <small>Horário de Brasília. O expediente vale para toda a equipe.</small><div class="row week">${weekdays.map((n,i)=>`<label>${n}<input type="checkbox" name="days" value="${i}" ${d.days.includes(i)?'checked':''}></label>`).join('')}</div></div>
+ <div class="card stack"><h3>Profissionais</h3><div class="stack" id="team">${d.team.map(teamRow).join('')}</div>${btn('addStaff','+ Profissional')}</div>
+ <div class="card stack"><h3>Serviços</h3><div id="services" class="stack">${d.services.map(serviceRow).join('')}</div>${btn('addService','+ Serviço')}</div>
+ <small>Alterações valem para novas reservas. Compromissos anteriores mantêm os dados originais.</small>${submit('Salvar configurações')}</form>`
+}
+function whatsapp(){
+ const message=`Olá! Aqui é a equipe da ${panel.d.name}. Escolha seu serviço e horário aqui: ${url()}`
+ return `<h2>WhatsApp</h2><div class="stack"><div class="card stack"><h3>Compartilhar agora</h3><p>Use a mensagem abaixo como resposta rápida no WhatsApp Business.</p><div class="info">${x(message)}</div>
+ <div class="row">${btn('copy','Copiar mensagem','dark',message)}<a class="btn light" href="https://wa.me/?text=${encodeURIComponent(message)}" rel="noopener noreferrer" target="_blank">Abrir WhatsApp ↗</a></div></div>
+ <div class="card stack"><span class="tag">${panel.verified?'Webhook verificado':panel.wa?'Aguardando verificação':'Sem conexão'}</span><h3>Resposta automática oficial</h3>
+ <p>Requer número já configurado na Cloud API da Meta e aplicativo próprio da barbearia. Uma mensagem recebida gera uma resposta com o link, com pausa de 30 minutos por contato. A equipe deve acompanhar os pedidos de atendimento humano.</p>
+ ${panel.lastsend?`<small>Última resposta aceita pela Meta em ${new Date(panel.lastsend).toLocaleString('pt-BR')}</small>`:''}
+ ${panel.waerror?`<div class="error">${x(panel.waerror)}</div>`:''}
+ ${panel.cloud?`<div class="info">Callback do webhook<br>${x(location.origin)}/api/hook/${panel.slug}</div>
+ <details><summary>${panel.wa?'Substituir credenciais':'Conectar número'}</summary><form class="stack gap" id="wa">
+ ${inp('ID do número de telefone da Meta','phoneId','','required inputmode="numeric"')}${inp('Token de acesso da Meta','token','','required type="password" autocomplete="off"')}${inp('Chave secreta do aplicativo Meta','secret','','required type="password" autocomplete="off"')}${submit('Validar com a Meta')}</form></details>`:'<div class="info">O operador precisa configurar a URL HTTPS e a chave de proteção no servidor para habilitar a conexão. A mensagem manual já está disponível.</div>'}
+ ${panel.wa?btn('disconnect','Desconectar WhatsApp','light danger'):''}</div></div>`
+}
+function dashboard(){
+ app.innerHTML=`<div class="shell"><nav>${brand}<div class="row"><span class="tag desktop">${plans[panel.d.plan]}</span>${btn('logout','Sair','tiny light')}</div></nav>
+ <div class="tabs">${[['agenda','Agenda','calendar'],['settings','Barbearia','edit'],['whatsapp','WhatsApp','chat'],['plans','Planos','team']].map(([id,name,i])=>btn('tab',icon(i)+name,id===tab?'active':'',id)).join('')}</div>
+ <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Planos do piloto</h2><p>Sem cobrança. Ao mudar, confira se a quantidade de serviços e profissionais cabe no novo plano.</p>${cards(true)}`}</div>`
+}
+async function refresh(day=panel?.day){
+ const rev=++revision
+ try{
+ const result=await request('panel'+(day?'?day='+day:''))
+ if(rev===revision){panel=result;dashboard()}
+ }catch(e){if(e.status===401)location.replace('/entrar');else throw e}
+}
+const ask=(title,action,v,body)=>pop(title,`<p>${body}</p><form class="stack" id="confirm" data-action="${action}" data-v="${x(v)}">${submit('Confirmar')}</form>`)
+document.addEventListener('click',async e=>{
+ const el=e.target.closest('[data-act]')
+ if(!el)return
+ const {act,v}=el.dataset
+ try{
+ switch(act){
+ case 'privacy':return privacy()
+ case 'close':return modal.close()
+ case 'copy':try{await navigator.clipboard.writeText(v);notify('Copiado!')}catch{window.prompt('Copie este conteúdo',v)}return
+ case 'back':step--;break
+ case 'day':book.day=v;break
+ case 'service':book.service=+v;step=1;break
+ case 'staff':book.barber=v;step=2;break
+ case 'time':book.start=+v;step=3;break
+ case 'tab':tab=v;return dashboard()
+ case 'addStaff':return $('#team').insertAdjacentHTML('beforeend',teamRow({id:crypto.randomUUID(),name:''}))
+ case 'addService':return $('#services').insertAdjacentHTML('beforeend',serviceRow({name:'',duration:30,price:0}))
+ case 'remove':return el.parentElement.remove()
+ case 'logout':await request('logout',{});return location.assign('/')
+ case 'new':return window.open('/a/'+panel.slug,'_blank','noopener')
+ case 'refresh':return await refresh()
+ case 'move':return await refresh(add(panel.day,+v))
+ case 'today':return await refresh(null)
+ case 'block':return pop('Bloquear horário',`<form id="block" class="stack"><label>Profissional<select name="barber">${panel.d.team.map(t=>`<option value="${t.id}">${x(t.name)}</option>`).join('')}</select></label>${inp('Data','day',panel.day,'type="date" required')}${inp('Início','start','12:00','type="time" required step="900"')}${inp('Minutos','duration',60,'type="number" required min="15" step="15"')}${submit('Bloquear')}</form>`)
+ case 'cancel':case 'done':return ask(act==='done'?'Concluir atendimento?':'Liberar esse horário?',act,v,'O registro será atualizado e os dados pessoais dessa reserva serão removidos.')
+ case 'disconnect':return ask('Desconectar WhatsApp?',act,v,'A chave salva será removida e as respostas automáticas vão parar.')
+ case 'plan':return ask('Usar o plano '+plans[v]+'?',act,v,'A alteração é gratuita durante o piloto.')
+ default:return
+ }
+ await booking()
+ }catch(err){fail(err)}
+})
+document.addEventListener('input',e=>{
+ if(e.target.name==='name'&&$('#register')&&!$('#register').dataset.custom)$('#register').elements.slug.value=e.target.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').slice(0,36).replace(/^-|-$/g,'')
+ if(e.target.name==='slug')$('#register').dataset.custom='yes'
+})
+document.addEventListener('change',async e=>{
+ const {id,value}=e.target
+ try{
+ if(id==='date'&&value&&e.target.validity.valid){book.day=value;await booking()}
+ if(id==='panelDay'&&value)await refresh(value)
+ if(id==='filter'){filter=value;dashboard()}
+ }catch(err){fail(err)}
+})
+
+
+document.addEventListener('submit',async e=>{
+ e.preventDefault()
+ const f=e.target,fd=new FormData(f),b=Object.fromEntries(fd),button=f.querySelector('button:not([type])')
+ if(button.disabled)return
+ button.disabled=true
+ try{
+ switch(f.id){
+ case 'register':return keyPage((await request('register',{...b,plan:+b.plan})).key)
+ case 'saved':return location.assign('/painel#settings')
+ case 'login':await request('login',b);return location.assign('/painel')
+ case 'book':{
+ if(demo)return entry('<h2>Simulação concluída</h2><p>Nenhum horário foi reservado.</p>'+link('/criar','Criar agenda')+link('/exemplo','Simular novamente','light'))
+ const {ticket}=await request('book',{...book,shop:slug,version:shop.version,name:b.name,phone:b.phone.replace(/\D/g,'')})
+ const cancel=location.origin+'/cancelar#'+ticket
+ entry(`<span class="tag">Reserva confirmada</span><h2>${x(shop.d.name)}</h2><div class="info">${fmt(book.day)} às ${time(book.start)} · Brasília<br>${x(shop.d.services[book.service].name)} com ${x(shop.d.team.find(t=>t.id===book.barber).name)}<br>${price(shop.d.services[book.service].price)} · pagar no local</div><p>Guarde seu link privado para cancelar antes do horário. Ele só aparece agora.</p>${btn('copy','Copiar link de cancelamento','light',cancel)}${link(cancel,'Cancelar reserva','light danger')}${link('/a/'+slug,'Nova reserva')}`)
+ return
+ }
+ case 'cancelSelf':await request('cancel',{ticket:location.hash.slice(1)});history.replaceState(null,'','/cancelar');return entry('<h2>Reserva cancelada</h2><p>O horário foi liberado.</p>')
+ case 'block':await request('block',{...b,duration:+b.duration,start:minutes(b.start),version:panel.version});modal.close();filter='';await refresh(b.day);return
+ case 'settings':{
+ const d={...panel.d,name:b.name,address:b.address,days:fd.getAll('days').map(Number),open:minutes(b.open),close:minutes(b.close),
+ team:[...f.querySelectorAll('[name=staff]')].map(input=>({id:input.dataset.id,name:input.value})),
+ services:fd.getAll('service').map((name,i)=>({name,duration:+fd.getAll('duration')[i],price:Math.round(fd.getAll('price')[i]*100)}))}
+ await request('settings',{d,version:panel.version});filter='';tab='agenda';await refresh();notify('Configurações salvas.');return
+ }
+ case 'wa':{
+ const {verify}=await request('whatsapp',b)
+ await refresh()
+ return pop('Verificação da Meta',`<div class="stack"><p>Use o callback exibido no painel e este token de verificação no aplicativo Meta. Guarde agora. Assine o campo messages e vincule o aplicativo à conta do WhatsApp Business.</p><code class="info">${x(verify)}</code></div>`)
+ }
+ case 'confirm':{
+ const {action,v}=f.dataset
+ if(action==='plan'){await request('settings',{d:{...panel.d,plan:+v},version:panel.version});filter=''}
+ else if(action==='disconnect')await request('whatsapp',{disconnect:true})
+ else await request('status',{id:v,status:action==='done'?'done':'cancelled'})
+ modal.close();await refresh();return
+ }
+ }
+ }catch(err){
+ if(f.id==='book'&&err.status===409){step=2;notify(err.message);await booking()}
+ else fail(err,f)
+ }finally{button.disabled=false}
+})
+async function start(){
+ const path=location.pathname
+ if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
+ if(path==='/painel'){if(location.hash==='#settings')tab='settings';return refresh()}
+ if(path==='/cancelar')return entry(`<h2>Cancelar reserva?</h2><p>O horário voltará a ficar disponível para outras pessoas.</p><form id="cancelSelf">${submit('Confirmar cancelamento')}</form>`)
+ if(path.startsWith('/a/')||path==='/exemplo'){
+ demo=path==='/exemplo';slug=path.split('/')[2]
+ shop=demo?{d:example,today:new Date(Date.now()-10800000).toISOString().slice(0,10)}:await request('shop?shop='+encodeURIComponent(slug))
+ book.day=demo?add(shop.today,1):shop.today
+ for(let i=0;i<7&&!shop.d.days.includes(new Date(book.day).getUTCDay());i++)book.day=add(book.day,1)
+ return booking()
+ }
+ home()
+}
+start().catch(err=>entry(`<h3>Não foi possível abrir a agenda</h3><p>${x(err.message)}</p>${link('/','Voltar ao início')}`))
+

@@ -1,0 +1,17 @@
+{
+  "name": "zbarberplus",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./public",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "zbarberplus",
+    "database_id": "SUBSTITUA_PELO_UUID_DO_D1"
+  }],
+  "triggers": {"crons":["0 6 * * *"]}
+}

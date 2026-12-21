@@ -1,0 +1,14 @@
+{
+  "name": "zbarberplus",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "build": "node --check worker.js && node --check public/app.js && node --check whatsapp.js && node build.js && node demo.js"
+  }
+}
