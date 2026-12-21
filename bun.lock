@@ -6,11 +6,11 @@
       "name": "zbarberplus",
       "dependencies": {
         "@supabase/supabase-js": "^2",
+        "postgres": "3.4.7",
       },
       "devDependencies": {
         "drizzle-kit": "0.x",
         "drizzle-orm": "0.x",
-        "postgres": "3.4.7",
       },
     },
   },

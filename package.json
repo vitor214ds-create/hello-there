@@ -12,11 +12,11 @@
     "build": "node --check worker.js && node --check public/app.js && node --check whatsapp.js && node build.js && node demo.js"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2"
+    "@supabase/supabase-js": "^2",
+    "postgres": "3.4.7"
   },
   "devDependencies": {
     "drizzle-kit": "0.x",
-    "drizzle-orm": "0.x",
-    "postgres": "3.4.7"
+    "drizzle-orm": "0.x"
   }
 }
