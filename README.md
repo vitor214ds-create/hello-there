@@ -11,10 +11,12 @@ git clone https://github.com/vitor214ds-create/hello-there.git
 cd hello-there
 npm test
 npm run build
-npm run dev
+npm start
 ```
 
-Abra http://127.0.0.1:4173/exemplo para uma reserva fictícia ou http://127.0.0.1:4173/criar para criar uma barbearia local. O arquivo agenda.sqlite guarda os dados. Mantenha-o fora do Git e de pastas públicas. A demonstração independente fica em dist/ZBarberPlus_Demo.html. A prévia estática do Lovable ou de dist sozinha não executa a API.
+Abra http://127.0.0.1:4173/exemplo para uma reserva fictícia ou http://127.0.0.1:4173/criar para criar uma barbearia local. O arquivo agenda.sqlite guarda os dados. Mantenha-o fora do Git e de pastas públicas. A demonstração independente fica em dist/ZBarberPlus_Demo.html.
+
+No Lovable, `npm run dev` serve o frontend original na porta 8080, com fallback para `public/index.html` nos links diretos. Esse servidor não inicia o Worker local nem sua limpeza SQLite. `public/config.js` aponta para a função Cloud `agenda` apenas nos hosts deste projeto ou no servidor dedicado de prévia; no servidor local de `npm start`, a API continua em `/api`. A função mantém `verify_jwt=false` e autenticação própria por chave/sessão. Chamadas sem `Origin` são recusadas; para testar o painel sem sessão, envie a origem exata da prévia e espere 401. Não foi habilitada publicação de produção ou cobrança.
 
 1. Guarde a chave de administrador em um gerenciador de senhas. Ela aparece uma vez. O servidor guarda o hash. Sessões duram sete dias. Ainda não há recuperação automática nem logins individuais para funcionários.
 2. Em **Barbearia**, revise nome, endereço, expediente, equipe, serviços e preços de exemplo. Todos compartilham o mesmo expediente e catálogo. Crie bloqueios para almoço e folgas. As alterações preservam reservas anteriores.
@@ -24,7 +26,7 @@ Abra http://127.0.0.1:4173/exemplo para uma reserva fictícia ou http://127.0.0.
 
 ## Assinaturas mensais
 
-Solo R$ 29,90, Equipe R$ 49,90 e Gestão R$ 79,90. /simular é uma simulação isolada. /exemplo permite testar a reserva. Para executar testes locais de agenda sem assinatura use LOCAL_TEST=1 npm run dev exclusivamente em desenvolvimento. Nunca habilite LOCAL_TEST em produção.
+Solo R$ 29,90, Equipe R$ 49,90 e Gestão R$ 79,90. /simular é uma simulação isolada. /exemplo permite testar a reserva. Para executar testes locais de agenda sem assinatura use LOCAL_TEST=1 npm start exclusivamente em desenvolvimento. Nunca habilite LOCAL_TEST em produção.
 
 No Lovable, o banco PostgreSQL usa supabase/agenda.sql e a função agenda. A origem pública precisa constar em PUBLIC_URL. No ambiente Cloudflare alternativo, use schema.sql. Sincronize worker.js, billing.js e whatsapp.js em supabase/functions/agenda/ antes do deploy. Configure o webhook do produto apontando para a função agenda/cakto ou /api/cakto no Worker. Guarde CAKTO_SECRET no gerenciador de segredos, valide o evento assinado e só então defina CAKTO_LIVE=true. Sempre inicie o checkout pelo painel para incluir o callback da conta. A ativação exige pedido pago validado. Nunca distribua links de pagamento sem vínculo. Confira a primeira renovação real, cancelamento, estorno, conciliação e limpeza periódica antes de abrir vendas.
 
