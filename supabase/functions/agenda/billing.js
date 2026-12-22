@@ -9,7 +9,7 @@ async function billing(env,slug,plan){
  await sql(env,'INSERT INTO billing(shop,callback,plan) VALUES(?,?,?) ON CONFLICT(shop) DO NOTHING',slug,crypto.randomUUID(),plan).run()
  row=await sql(env,'SELECT * FROM billing WHERE shop=?',slug).first()
  }
- return {state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled'].includes(row.state),url:env.CAKTO_LIVE==='true'&&env.CAKTO_SECRET?.length>=20&&row.state==='pending'?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
+ return {state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:env.CAKTO_LIVE==='true'&&env.CAKTO_SECRET?.length>=20&&['pending','trial'].includes(row.state)?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
 }
 const enc=s=>new TextEncoder().encode(s)
 async function receive(req,env){
@@ -56,4 +56,5 @@ async function receive(req,env){
  }
  return ok()
 }
+
 

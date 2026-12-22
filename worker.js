@@ -84,7 +84,8 @@ async function api(req,env,u){
  await limit(req,env,path,30)
  const v=await db("SELECT id,day,start FROM visits WHERE ticket=? AND status='booked'",await hash(str(b.ticket,64,64))).first()
  check(v&&stamp(v.day,v.start)>Date.now(),'Reserva indisponível ou já iniciada.',409)
- await db("UPDATE visits SET status='cancelled',name=NULL,phone=NULL WHERE id=? AND status='booked'",v.id).run()
+ const cancelled=await db("UPDATE visits SET status='cancelled',name=NULL,phone=NULL WHERE id=? AND status='booked' RETURNING id",v.id).first()
+ check(cancelled,'A reserva já foi alterada.',409)
  return json({ok:true})
  }
  const pub=['shop','slots','book'].includes(path)
@@ -94,16 +95,20 @@ async function api(req,env,u){
  const {slug,version}=shop,d=JSON.parse(shop.settings)
  const bill=env.LOCAL_TEST==='1'?null:await billing(env,slug,d.plan)
  if(pub&&bill&&!bill.active)check(false,'Agenda aguardando ativação da assinatura.',403)
- if(path==='shop'&&get)return json({d,version,today:date()})
+ if(path==='shop'&&get)return json({publicUrl:env.PUBLIC_URL||null,d,version,today:date()})
  if(path==='panel'&&get){
  const day=q('day')||date();check(dayOK(day),'Data inválida.')
  const visits=(await db("SELECT id,day,start,end,barber,staff,service,price,name,phone,status FROM visits WHERE shop=? AND day=? AND status!='cancelled' ORDER BY start",slug,day).all()).results
  const report=d.plan===2?await db("SELECT count(*) AS total,coalesce(sum(price),0) AS revenue FROM visits WHERE shop=? AND day>=? AND day<? AND status='done'",slug,day.slice(0,7)+'-01',day.slice(0,7)+'-32').first():null
- return json({bill,d,day,today:date(),slug,version,visits,report,wa:!!shop.wa,verified:!!shop.verified,lastsend:shop.lastsend,waerror:shop.waerror,cloud:!!(env.WA_KEY&&env.PUBLIC_URL)})
+ return json({publicUrl:env.PUBLIC_URL||null,bill,d,day,today:date(),slug,version,visits,report,wa:!!shop.wa,verified:!!shop.verified,lastsend:shop.lastsend,waerror:shop.waerror,cloud:!!(env.WA_KEY&&env.PUBLIC_URL)})
  }
  if(path==='settings'&&!get){
  check(Number.isInteger(b.version),'Versão inválida.')
  const next=settings(b.d)
+ for(const member of d.team)if(!next.team.some(m=>m.id===member.id)){
+ const future=await db("SELECT id FROM visits WHERE shop=? AND barber=? AND day>=? AND status='booked' LIMIT 1",slug,member.id,date()).first()
+ check(!future,'Há reservas em aberto para '+member.name+'. Conclua ou cancele antes de remover.',409)
+ }
  check(!bill||next.plan===d.plan,'Mudança de assinatura requer atualização na Cakto.',403)
  const row=await db('UPDATE shops SET settings=?,version=version+1 WHERE slug=? AND version=? RETURNING version',JSON.stringify(next),slug,b.version).first()
  check(row,'Configuração alterada em outra aba. Atualize.',409);return json(row)
@@ -115,9 +120,10 @@ async function api(req,env,u){
  check(row,'Esse atendimento já foi alterado.',409);return json(row)
  }
  if((path==='slots'&&get)||(!get&&['block','book'].includes(path))){
+ check(path!=='block'||!bill||bill.active,'Agenda inativa.',403)
  const block=path==='block',day=get?q('day'):b.day,barber=get?q('barber'):b.barber
  const staff=d.team.find(t=>t.id===barber)
- const idx=get?Number(q('service')):b.service
+ const idx=get&&/^\d+$/.test(q('service'))?Number(q('service')):b.service
  check(block||interval(idx,0,d.services.length-1),'Serviço inválido.')
  const service=block?{duration:b.duration,price:0,name:'Horário bloqueado'}:d.services[idx]
  check(staff&&service&&interval(service.duration,15,1440,15),'Selecione profissional e serviço.')
@@ -130,7 +136,7 @@ async function api(req,env,u){
  if(get)return json({slots,version})
  if(!block)await limit(req,env,'book',15)
  check(slots.includes(b.start)&&b.version===version,'Horário ou serviço alterado. Atualize a agenda.',409)
- const name=block?null:str(b.name),phone=block?null:str(b.phone,11,10)
+ const name=block?null:str(b.name),phone=block?null:str(typeof b.phone==='string'?b.phone.replace(/^55(?=\d{10,11}$)/,''):b.phone,11,10)
  check(block||/^[1-9]\d{9,10}$/.test(phone),'Informe o telefone com DDD.')
  const ticket=nonce()
  const saved=await db('INSERT INTO visits SELECT ?,slug,?,?,?,?,?,?,?,?,?,?,? FROM shops WHERE slug=? AND version=? RETURNING id',
@@ -156,3 +162,4 @@ export default {
  },scheduled:(_,env)=>cleanup(env)
 }
 function jsonError(error,status){return Response.json({error},{status,headers:{'Cache-Control':'no-store'}})}
+

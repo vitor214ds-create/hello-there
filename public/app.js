@@ -32,28 +32,45 @@ async function request(path,body){
  const headers={'Content-Type':'application/json','X-ZB':sessionStorage.getItem('zb')||''}
  const r=await fetch(cloudBase+'/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined})
  if(r.headers.has('X-ZB'))sessionStorage.setItem('zb',r.headers.get('X-ZB'))
- const data=await r.json()
+ const data=await r.json().catch(()=>{throw Error('Não foi possível conectar ao servidor. Tente novamente.')})
  if(!r.ok){let e=new Error(data.error||'Serviço indisponível.');e.status=r.status;throw e}
  return data
  }
  const r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Servidor indisponível. Esta tela precisa da API da agenda.')
- const data=await r.json()
+ const data=await r.json().catch(()=>{throw Error('Não foi possível conectar ao servidor. Tente novamente.')})
  if(!r.ok){let e=new Error(data.error);e.status=r.status;throw e}
  return data
 }
+
 function home(){
- app.innerHTML=`<div class="wrap"><nav>${brand}<div class="row"><a class="desktop" href="#planos">Planos</a>${link('/painel','Entrar '+icon('arrow'),'light')}</div></nav>
- <section class="hero"><div><span class="tag">Agendamento para barbearias</span>
- <h1>Você cuida<br>do corte.<br><em>A gente cuida<br>da agenda.</em></h1>
- <p>Compartilhe um link no WhatsApp. Seu cliente escolhe o serviço, o barbeiro e o horário livre, sem instalar nada.</p>
- <div class="row actions">${link('/criar','Criar minha agenda '+icon('arrow'))}${link('/exemplo','Ver exemplo','light')}</div></div>
- <div class="photo"><div class="float"><div class="between"><div class="row"><span class="badge">${icon('check')}</span><div><small>Exemplo de reserva</small><br><b>Corte + barba</b></div></div><strong>14:30</strong></div></div></div></section></div>
- <section class="band"><div class="wrap grid">${[['chat','Uma mensagem','Conecte a API oficial para responder com o link ou copie a mensagem e envie por conta própria.'],['calendar','Um horário livre','O tempo de cada serviço entra na conta. Duas pessoas não reservam a mesma cadeira ao mesmo tempo.'],['team','Uma agenda por equipe','Confira os atendimentos do dia, reserve pausas e marque os serviços concluídos.']].map(([i,h,d])=>`<div>${icon(i)}<h3>${h}</h3><p>${d}</p></div>`).join('')}</div></section>
- <section class="wrap plans" id="planos"><p class="eyebrow">Assinaturas mensais</p><h2>Escolha pelo tamanho da equipe.</h2><p>Renovação mensal pela Cakto até o cancelamento. O cadastro por si só não gera cobrança.</p>${link('/simular','Simular pagamento','light')}<p></p>${cards()}</section>
- <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer>`
- if(location.hash==='#planos')$('#planos').scrollIntoView()
+ app.innerHTML=`<div class="sales">
+ <header class="canopy"><div class="wrap"><nav>${brand}<div class="row desktop"><a href="#como">Como funciona</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a></div>${link('/painel','Entrar '+icon('arrow'),'outline')}</nav>
+ <section class="showcase"><div class="pitch"><div class="overline">Agenda online para barbearias</div>
+ <h1>O cliente agenda.<br><em>Você continua<br>o corte.</em></h1>
+ <p>Chega de parar o atendimento para responder “tem horário hoje?”. Envie um link pelo WhatsApp e deixe o cliente escolher o serviço, o barbeiro e a hora.</p>
+ <div class="row">${link('/criar','Criar minha agenda '+icon('arrow'),'mint')}${link('/exemplo','Testar como cliente','outline')}</div>
+ <small>A partir de ${price(fees[0])}/mês · Cadastro sem cobrança</small></div>
+ <aside class="sample"><div class="between"><b>${icon('calendar')} Corte + barba</b><small>Exemplo · 60 min</small></div>
+ <p>Escolha um horário para experimentar</p><div class="trytimes">${['10:00','14:30','16:00'].map(h=>btn('sample',h,'',h)).join('')}</div>
+ <div id="sampleResult" aria-live="polite">${icon('clock')} Toque em um horário acima</div></aside></section></div></header>
+ <section class="wrap flow" id="como"><div class="overline">Do WhatsApp à cadeira</div><h2>Uma conversa mais curta.<br>Uma agenda mais clara.</h2>
+ <div class="grid">${[['chat','Envie só um link','Use a saudação do WhatsApp Business ou configure a API da Meta para responder automaticamente.'],['calendar','O cliente escolhe','O link mostra horários que comportam o serviço inteiro. O cliente reserva sem instalar outro aplicativo.'],['team','Acompanhe o dia','Veja quem chega em seguida, bloqueie a pausa do almoço e acompanhe o valor dos serviços concluídos.']].map(([i,h,p],j)=>`<article><div class="between"><span>${icon(i)}</span>0${j+1}</div><h3>${h}</h3><p>${p}</p></article>`).join('')}</div>
+ <div class="estimate"><div><div class="overline">Faça a conta</div><h2>Quanto tempo você passa marcando horários?</h2><p>Estime o tempo mensal gasto com mensagens de agendamento. Ajuste os controles à sua rotina.</p><small>Estimativa para 22 dias de trabalho. A economia real depende do uso.</small></div>
+ <div class="stack"><label>Conversas por dia <output id="nLabel">12</output><input type="range" min="1" max="50" value="12" id="chats"></label><label>Minutos por conversa <output id="mLabel">3</output><input type="range" min="1" max="12" value="3" id="mins"></label><div class="sum" id="sum" aria-live="polite">13 h 12 min</div><small>por mês respondendo sobre horários</small></div></div></section>
+ <section class="wrap plans" id="planos"><div class="overline">Assinaturas mensais</div><h2>Quantas cadeiras tem a sua barbearia?</h2><p>Escolha pelo tamanho da equipe. A renovação mensal começa após o pagamento e segue até o cancelamento.</p>${cards()}
+ <div class="row">${link('/simular','Simular pagamento','light')}<small>Experimente sem cartão ou cobrança.</small></div></section>
+ <section class="wrap faq" id="duvidas"><h2>Antes de começar</h2>${[
+ ['Posso usar meu WhatsApp Business?','Sim. Copie a mensagem pronta para a saudação do aplicativo. Para respostas automáticas pelo sistema, é necessário conectar um número habilitado na Cloud API da Meta.'],
+ ['O que acontece se duas pessoas escolherem o mesmo horário?','A primeira reserva confirmada ocupa a cadeira. A segunda pessoa recebe a agenda atualizada para escolher outro horário.'],
+ ['Meu cliente precisa criar uma conta?','Não. Ele confirma o nome e o celular e recebe na tela um link privado para cancelar antes da hora marcada. O serviço é pago na barbearia.'],
+ ['Como posso experimentar?','Selecione “Testar como cliente” para fazer uma reserva fictícia. A simulação não guarda dados nem ocupa a agenda.']
+ ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
+ <div class="finalcall between"><h2>Veja como seu cliente agenda.</h2>${link('/exemplo','Testar a reserva '+icon('arrow'),'dark')}</div></section>
+ <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer></div>`
+ if(['#planos','#como','#duvidas'].includes(location.hash))$(location.hash)?.scrollIntoView()
 }
+
 function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','Início','light')}</nav><section class="entry stack">${html}</section></div>`}
 function auth(create){
  const selected=Number(new URLSearchParams(location.search).get('plano')||0)
@@ -87,7 +104,7 @@ async function booking(){
  <div class="days">${Array.from({length:Math.min(7,61-Math.round((Date.parse(book.day)-Date.parse(shop.today))/86400000))},(_,i)=>{let a=add(book.day,i);return btn('day',`${fmt(a,{weekday:'short'})}<strong>${a.slice(-2)}</strong>`,i?'light':'dark',a)}).join('')}</div>
  <div id="slots">Buscando horários…</div>`:`
  <div class="info">${summary}</div>
- <form class="stack" id="book">${demo?'<p>Simulação sem envio de dados.</p>':inp('Seu nome','name','','required minlength="2" maxlength="60" autocomplete="name"')+inp('Celular com DDD','phone','','required type="tel" maxlength="16" placeholder="(11) 99999-9999"')+'<small>Usaremos estes dados para a reserva e o contato da barbearia. Pagamento no local.</small>'}
+ <form class="stack" id="book">${demo?'<p>Simulação sem envio de dados.</p>':inp('Seu nome','name','','required minlength="2" maxlength="60" autocomplete="name"')+inp('Celular com DDD','phone','','required type="tel" maxlength="21" placeholder="(11) 99999-9999"')+'<small>Usaremos estes dados para a reserva e o contato da barbearia. Pagamento no local.</small>'}
  ${submit(demo?'Simular reserva':'Confirmar horário')}</form>`}
  <div class="between"><small>Agenda por ZBarberPlus</small>${btn('privacy','Privacidade','tiny')}</div>${demo?link('/criar','Criar minha agenda','mint'):''}</div>`
  if(step===2){
@@ -102,20 +119,20 @@ async function booking(){
 }
 
 
-const url=()=>location.origin+'/a/'+panel.slug
+const url=()=>panel.publicUrl?panel.publicUrl+'/a/'+panel.slug:cloudBase?'':location.origin+'/a/'+panel.slug
 const weekdays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
 function agenda(){
  const {d,visits,day,report}=panel,visible=visits.filter(v=>!filter||v.barber===filter)
  const list=visible.filter(v=>v.status!=='blocked')
  const done=list.filter(v=>v.status==='done')
- return `<div class="between"><h2>Minha agenda</h2><div class="row">${btn('block',icon('clock')+' Bloquear','light')}${btn('new',icon('plus')+' Agendar','dark')}</div></div>
+ return `<div class="between"><h2>Minha agenda</h2><div class="row">${btn('block',icon('clock')+' Bloquear','light')}${canShare()?btn('new',icon('plus')+' Agendar','dark'):''}</div></div>
  <div class="between gap"><div class="row">${btn('move','‹ Anterior','tiny light',-1)}${btn('today','Hoje','tiny light')}${btn('move','Próximo ›','tiny light',1)}</div><div class="row"><label>Data<input type="date" id="panelDay" value="${day}"></label>${d.plan>0?`<label>Profissional<select id="filter"><option value="">Todos</option>${d.team.map(t=>`<option ${filter===t.id?'selected':''} value="${t.id}">${x(t.name)}</option>`).join('')}</select></label>`:''}</div></div>
  <div class="metrics gap">${[['Reservas',list.length],['Concluídos',done.length],['Realizado',price(done.reduce((a,b)=>a+b.price,0))]].map(([k,n])=>`<div class="card"><small>${k}</small><div class="big">${n}</div></div>`).join('')}</div>
  <div class="card gap"><div class="between"><b>${fmt(day)} · Brasília</b>${btn('refresh','Atualizar','tiny light')}</div>
  ${visible.map(v=>`<div class="item"><div><b>${time(v.start)}</b><br><small>até ${time(v.end)}</small></div><div><b>${x(v.name||v.service)}</b><br><small>${x(v.staff)} ${v.name?' · '+x(v.service):''} ${v.status==='blocked'?'':' · '+price(v.price)}</small>
  ${v.phone?`<br><a href="https://wa.me/55${v.phone}" target="_blank" rel="noopener noreferrer">${icon('chat')} ${v.phone}</a>`:''}</div><div class="row">${v.status==='done'?'<span class="tag">Concluído</span>':(v.status==='booked'?btn('done','Concluir','mint tiny',v.id):'')+btn('cancel',v.status==='blocked'?'Liberar':'Cancelar','light danger tiny',v.id)}</div></div>`).join('')||'<p class="gap">Nenhum horário registrado para esta seleção.</p>'}</div>
  ${report?`<div class="info gap">Equipe inteira em ${fmt(day,{month:'long',year:'numeric'})} · ${report.total} serviços concluídos · <b>${price(report.revenue)}</b></div>`:''}
- <div class="card gap"><h3>Link da sua barbearia</h3><p>Revise os serviços e os preços antes de divulgar.</p><div class="row">${btn('copy',icon('copy')+' Copiar link','dark',url())}<a href="${url()}" target="_blank" rel="noopener">Ver agenda pública ↗</a></div></div>`
+ <div class="card gap"><h3>Link da sua barbearia</h3><p>Revise os serviços e os preços antes de divulgar.</p>${shareBox()}</div>`
 }
 function serviceRow(s){
  return `<div class="line">${inp('Serviço','service',s.name,'required minlength="2" maxlength="48"')}${inp('Minutos','duration',s.duration,'type="number" required min="15" step="15" max="360"')}${inp('Valor (R$)','price',s.price/100,'type="number" required min="0" max="10000" step=".01"')}${btn('remove','Excluir','tiny danger')}</div>`
@@ -133,23 +150,35 @@ function settingsView(){
  <div class="card stack"><h3>Serviços</h3><div id="services" class="stack">${d.services.map(serviceRow).join('')}</div>${btn('addService','+ Serviço')}</div>
  <small>Alterações valem para novas reservas. Compromissos anteriores mantêm os dados originais.</small>${submit('Salvar configurações')}</form>`
 }
+
+const canShare=()=>!!url()&&(!panel.bill||panel.bill.active)
+function shareBox(){
+ if(!canShare())return `<div class="info">${panel.bill&&!panel.bill.active?'Agenda inativa. Confira a assinatura em Planos.':'A agenda ainda não tem endereço público. O link de prévia é privado.'}</div>`
+ return `<div class="row">${btn('copy',icon('copy')+' Copiar link','dark',url())}<a href="${url()}" target="_blank" rel="noopener">Ver agenda pública ↗</a></div>`
+}
 function whatsapp(){
  const message=`Olá! Aqui é a equipe da ${panel.d.name}. Escolha seu serviço e horário aqui: ${url()}`
- return `<h2>WhatsApp</h2><div class="stack"><div class="card stack"><h3>Compartilhar agora</h3><p>Use a mensagem abaixo como resposta rápida no WhatsApp Business.</p><div class="info">${x(message)}</div>
- <div class="row">${btn('copy','Copiar mensagem','dark',message)}<a class="btn light" href="https://wa.me/?text=${encodeURIComponent(message)}" rel="noopener noreferrer" target="_blank">Abrir WhatsApp ↗</a></div></div>
- <div class="card stack"><span class="tag">${panel.verified?'Webhook verificado':panel.wa?'Aguardando verificação':'Sem conexão'}</span><h3>Resposta automática oficial</h3>
- <p>Requer número já configurado na Cloud API da Meta e aplicativo próprio da barbearia. Uma mensagem recebida gera uma resposta com o link, com pausa de 30 minutos por contato. A equipe deve acompanhar os pedidos de atendimento humano.</p>
- ${panel.lastsend?`<small>Última resposta aceita pela Meta em ${new Date(panel.lastsend).toLocaleString('pt-BR')}</small>`:''}
+ const hook=(cloudBase||location.origin+'/api')+'/hook/'+panel.slug
+ return `<h2>WhatsApp</h2><div class="stack"><div class="card stack">
+ <h3>Mensagem de saudação</h3><p>No WhatsApp Business, abra Ferramentas comerciais, escolha Mensagem de saudação, ative o envio e cole a mensagem abaixo. Confira os destinatários e salve.</p>
+ ${canShare()?`<div class="info">${x(message)}</div><div class="row">${btn('copy','Copiar mensagem','dark',message)}<a class="btn light" href="https://wa.me/?text=${encodeURIComponent(message)}" rel="noopener noreferrer" target="_blank">Abrir WhatsApp ↗</a></div>`:shareBox()}
+ <small>A saudação segue as regras do aplicativo. Para responder pelo sistema, use a integração abaixo.</small></div>
+ <div class="card stack"><div class="between"><span class="tag">${!canShare()?'Agenda indisponível':!panel.cloud?'Configuração pendente':panel.verified?'Webhook verificado':panel.wa?'Aguardando verificação':'Número não conectado'}</span>${btn('refresh','Atualizar estado','light tiny')}</div><h3>Resposta automática pela Meta</h3>
+ <p>Use um número habilitado na Cloud API e o aplicativo Meta da sua barbearia. O sistema responde com o link uma vez a cada 30 minutos por contato. A equipe acompanha os pedidos de atendimento humano.</p>
+ ${panel.lastsend?`<small>Última resposta aceita pela Meta em ${new Date(panel.lastsend).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})} · Brasília</small>`:''}
  ${panel.waerror?`<div class="error">${x(panel.waerror)}</div>`:''}
- ${panel.cloud?`<div class="info">Callback do webhook<br>${x(cloudBase||location.origin+'/api')}/hook/${panel.slug}</div>
- <details><summary>${panel.wa?'Substituir credenciais':'Conectar número'}</summary><form class="stack gap" id="wa">
- ${inp('ID do número de telefone da Meta','phoneId','','required inputmode="numeric"')}${inp('Token de acesso da Meta','token','','required type="password" autocomplete="off"')}${inp('Chave secreta do aplicativo Meta','secret','','required type="password" autocomplete="off"')}${submit('Validar com a Meta')}</form></details>`:'<div class="info">O operador precisa configurar a URL HTTPS e a chave de proteção no servidor para habilitar a conexão. A mensagem manual já está disponível.</div>'}
+ ${!canShare()?'<p>Ative e publique a agenda antes de conectar o número.</p>':!panel.cloud?'<p>Falta configurar a chave de proteção no servidor. Não envie tokens por mensagem.</p>':`
+ <details ${panel.wa?'':'open'}><summary>1. ${panel.wa?'Substituir credenciais':'Conectar número'}</summary><form class="stack gap" id="wa">
+ ${inp('ID do número de telefone da Meta','phoneId','','required inputmode="numeric"')}${inp('Token de acesso da Meta','token','','required type="password" autocomplete="off"')}${inp('Chave secreta do aplicativo Meta','secret','','required type="password" autocomplete="off"')}${submit('Validar com a Meta')}</form></details>
+ <details ${panel.wa&&!panel.verified?'open':''}><summary>2. Configurar o webhook</summary><p>Em WhatsApp → Configuração no seu aplicativo Meta, informe o endereço e o token de verificação exibido ao conectar. Assine o campo messages e vincule o aplicativo à conta empresarial do WhatsApp.</p><code class="info">${x(hook)}</code><div>${btn('copy','Copiar endereço','tiny light',hook)}</div></details>
+ <details ${panel.verified?'open':''}><summary>3. Testar o recebimento</summary><p>De outro telefone, envie “Olá” ao número conectado. Abra o link recebido e confira os horários. Depois, atualize o estado aqui. Se não chegar, verifique o vínculo da conta, as permissões e o intervalo de 30 minutos.</p></details>`}
  ${panel.wa?btn('disconnect','Desconectar WhatsApp','light danger'):''}</div></div>`
 }
+
 function dashboard(){
  app.innerHTML=`<div class="shell"><nav>${brand}<div class="row"><span class="tag desktop">${plans[panel.d.plan]}</span>${btn('logout','Sair','tiny light')}</div></nav>
  <div class="tabs">${[['agenda','Agenda','calendar'],['settings','Barbearia','edit'],['whatsapp','WhatsApp','chat'],['plans','Planos','team']].map(([id,name,i])=>btn('tab',icon(i)+name,id===tab?'active':'',id)).join('')}</div>
- ${panel.bill?'<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+price(fees[panel.d.plan])+'/mês</strong><p>'+(panel.bill.active?(panel.bill.state==='cancelled'?'Renovação cancelada. ':'')+'Acesso até '+new Date(panel.bill.validUntil).toLocaleDateString('pt-BR'):panel.bill.url?'Aguardando pagamento. Após pagar, atualize o painel.':'Agenda pública inativa. Aguarde a liberação pelo suporte.')+'</p>'+(panel.bill.url?link(panel.bill.url,'Assinar pela Cakto'):'')+btn('refresh','Verificar assinatura','light')+'</section>':''}
+ ${panel.bill?'<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+price(fees[panel.d.plan])+'/mês</strong><p>'+(panel.bill.active?(panel.bill.state==='trial'?'Teste sem cobrança. ':panel.bill.state==='cancelled'?'Renovação cancelada. ':'')+'Acesso até '+new Date(panel.bill.validUntil).toLocaleDateString('pt-BR'):panel.bill.url?'Aguardando pagamento. Após pagar, atualize o painel.':'Agenda pública inativa. Aguarde a liberação pelo suporte.')+'</p>'+(panel.bill.url?link(panel.bill.url,'Assinar pela Cakto'):'')+btn('refresh','Verificar assinatura','light')+'</section>':''}
  <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Assinatura mensal</h2><p>Para alterar seu plano, entre em contato com o suporte.</p>${cards(true)}`}</div>`
 }
 async function refresh(day=panel?.day){
@@ -166,6 +195,11 @@ document.addEventListener('click',async e=>{
  const {act,v}=el.dataset
  try{
  switch(act){
+ case 'sample':{
+ for(const node of document.querySelectorAll('[data-act=sample]'))node.setAttribute('aria-pressed',String(node===el))
+ $('#sampleResult').textContent='✓ Exemplo confirmado às '+v+' · sem reserva real'
+ return
+ }
  case 'privacy':return privacy()
  case 'close':return modal.close()
  case 'copy':try{await navigator.clipboard.writeText(v);notify('Copiado!')}catch{window.prompt('Copie este conteúdo',v)}return
@@ -178,8 +212,8 @@ document.addEventListener('click',async e=>{
  case 'addStaff':return $('#team').insertAdjacentHTML('beforeend',teamRow({id:crypto.randomUUID(),name:''}))
  case 'addService':return $('#services').insertAdjacentHTML('beforeend',serviceRow({name:'',duration:30,price:0}))
  case 'remove':return el.parentElement.remove()
- case 'logout':await request('logout',{});return location.assign('/')
- case 'new':return window.open('/a/'+panel.slug,'_blank','noopener')
+ case 'logout':await request('logout',{});if(cloudBase)sessionStorage.removeItem('zb');return location.assign('/')
+ case 'new':if(!canShare())return notify('Ative a agenda pública primeiro.');return window.open(url(),'_blank','noopener')
  case 'refresh':return await refresh()
  case 'move':return await refresh(add(panel.day,+v))
  case 'today':return await refresh(null)
@@ -194,6 +228,12 @@ document.addEventListener('click',async e=>{
  }catch(err){fail(err)}
 })
 document.addEventListener('input',e=>{
+ if(e.target.id==='chats'||e.target.id==='mins'){
+ const n=Number($('#chats').value),m=Number($('#mins').value),total=n*m*22
+ $('#nLabel').textContent=n;$('#mLabel').textContent=m
+ $('#sum').textContent=Math.floor(total/60)+' h '+total%60+' min'
+ return
+ }
  if(e.target.name==='name'&&$('#register')&&!$('#register').dataset.custom)$('#register').elements.slug.value=e.target.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').slice(0,36).replace(/^-|-$/g,'')
  if(e.target.name==='slug')$('#register').dataset.custom='yes'
 })
@@ -218,9 +258,9 @@ document.addEventListener('submit',async e=>{
  case 'saved':return location.assign('/painel#settings')
  case 'login':await request('login',b);return location.assign('/painel')
  case 'book':{
- if(demo)return entry('<h2>Simulação concluída</h2><p>Nenhum horário foi reservado.</p>'+link('/criar','Criar agenda')+link('/exemplo','Simular novamente','light'))
+ if(demo)return entry('<h2>Simulação concluída</h2><p>'+x(shop.d.services[book.service].name)+' · '+fmt(book.day)+' às '+time(book.start)+'</p><p>Nenhum horário foi reservado.</p>'+link('/criar','Criar agenda')+link('/exemplo','Simular novamente','light'))
  const {ticket}=await request('book',{...book,shop:slug,version:shop.version,name:b.name,phone:b.phone.replace(/\D/g,'')})
- const cancel=location.origin+'/cancelar#'+ticket
+ const cancel=(shop.publicUrl||location.origin)+'/cancelar#'+ticket
  entry(`<span class="tag">Reserva confirmada</span><h2>${x(shop.d.name)}</h2><div class="info">${fmt(book.day)} às ${time(book.start)} · Brasília<br>${x(shop.d.services[book.service].name)} com ${x(shop.d.team.find(t=>t.id===book.barber).name)}<br>${price(shop.d.services[book.service].price)} · pagar no local</div><p>Guarde seu link privado para cancelar antes do horário. Ele só aparece agora.</p>${btn('copy','Copiar link de cancelamento','light',cancel)}${link(cancel,'Cancelar reserva','light danger')}${link('/a/'+slug,'Nova reserva')}`)
  return
  }
@@ -233,7 +273,7 @@ document.addEventListener('submit',async e=>{
  await request('settings',{d,version:panel.version});filter='';tab='agenda';await refresh();notify('Configurações salvas.');return
  }
  case 'wa':{
- const {verify}=await request('whatsapp',b)
+ const {verify}=await request('whatsapp',Object.fromEntries(Object.entries(b).map(([k,v])=>[k,v.trim()])))
  await refresh()
  return pop('Verificação da Meta',`<div class="stack"><p>Use o callback exibido no painel e este token de verificação no aplicativo Meta. Guarde agora. Assine o campo messages e vincule o aplicativo à conta do WhatsApp Business.</p><code class="info">${x(verify)}</code></div>`)
  }
@@ -273,4 +313,5 @@ async function start(){
  home()
 }
 start().catch(err=>entry(`<h3>Não foi possível abrir a agenda</h3><p>${x(err.message)}</p>${link('/','Voltar ao início')}`))
+
 

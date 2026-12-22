@@ -51,3 +51,13 @@ test('Simulação de mensalidades sem acesso à rede',async()=>{
  assert.match(app.innerHTML,/recusado na simulação/)
  }
 })
+
+test('Página comercial e controle de link inativo',()=>{
+ const {ctx,app}=render(src,'/')
+ assert.match(app.innerHTML,/id="chats"/)
+ assert.match(app.innerHTML,/data-act="sample"/)
+ vm.runInContext("panel={slug:'teste',bill:{active:false},day:'2026-12-21',visits:[],d:{...example,plan:0}};tab='whatsapp';dashboard()",ctx)
+ assert.doesNotMatch(app.innerHTML,/wa.me|Copiar mensagem/)
+ vm.runInContext("panel.bill.active=true;panel.publicUrl='https://publica.example';dashboard()",ctx)
+ assert.match(app.innerHTML,/https:\/\/publica.example\/a\/teste/)
+})

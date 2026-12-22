@@ -79,7 +79,12 @@ test('WhatsApp simulado, assinatura, link, deduplicação e desconexão',async t
  const {cookie}=await register()
  const phoneId='123456789',secret='mock'.repeat(8),token='test'.repeat(10),sent=[]
  t.mock.method(globalThis,'fetch',async(url,opt)=>{
- if(opt.body)sent.push(JSON.parse(opt.body))
+ if(opt.body){
+ const msg=JSON.parse(opt.body)
+ sent.push(msg)
+ if(msg.to==='5511999999997'&&sent.length===2)throw new Error('network')
+ if(msg.to==='5511999999996')return Response.json({error:{code:190}},{status:401})
+ }
  return Response.json({id:phoneId,display_phone_number:'teste'})
  })
  const {verify}=await call('whatsapp',{phoneId,secret,token},cookie)
@@ -97,6 +102,11 @@ test('WhatsApp simulado, assinatura, link, deduplicação e desconexão',async t
  await send('1');await send('2');await send('3','5511999999998','ATENDENTE')
  assert.equal(sent.length,1)
  assert.ok(sent[0].text.body.includes(base+'/a/loja'))
+ assert.equal(await send('4','5511999999997'),503)
+ assert.equal(await send('4','5511999999997'),200)
+ assert.equal(sent.length,3)
+ await send('5','5511999999996')
+ assert.match((await call('panel',undefined,cookie)).waerror,/Token/)
  await call('whatsapp',{disconnect:true},cookie)
  assert.equal(await send('4'),404)
 })
@@ -151,4 +161,31 @@ test('Cakto exige segredo em HTTPS sem cabeçalhos e rejeita assinatura incomple
  assert.equal(await post('errado'),403)
  assert.equal(await post(env.CAKTO_SECRET),200)
  assert.equal(await post(env.CAKTO_SECRET,{'X-Cakto-Signature':'invalid'}),403)
+})
+
+test('Teste de acesso expira e celular com +55 é normalizado',async t=>{
+ const {call,env,register}=setup(t)
+ delete env.LOCAL_TEST
+ const {cookie}=await register()
+ const panel=()=>call('panel?day='+day,undefined,cookie)
+ assert.equal((await panel()).bill.active,false)
+ env.DB.prepare("UPDATE billing SET state='trial',valid_until=?").bind(Date.now()+60000).run()
+ assert.equal((await panel()).bill.active,true)
+ const state=await call('shop?shop=loja')
+ assert.equal(state.publicUrl,env.PUBLIC_URL)
+ const {ticket}=await call('book',{...b,phone:'55'+b.phone})
+ assert.equal((await panel()).visits[0].phone,b.phone)
+ env.DB.prepare("UPDATE billing SET valid_until=0").bind().run()
+ await call('book',{...b,start:630},'',403)
+ await call('cancel',{ticket})
+ await call('cancel',{ticket},'',409)
+})
+test('Uma alteração de equipe não pode ocultar reservas futuras',async t=>{
+ const {register,call}=setup(t)
+ const {cookie}=await register()
+ const {d,version}=await call('panel',undefined,cookie)
+ await call('book',b)
+ d.team=[{id:'p2',name:'João'}]
+ await call('settings',{d,version},cookie,409)
+ await call(slots.replace('service=0','service='),undefined,'',400)
 })
