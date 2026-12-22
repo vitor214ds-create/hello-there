@@ -22,3 +22,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #0d
 @media(max-width:850px){.sales nav .desktop{display:none}.showcase{grid-template-columns:1fr;gap:65px;padding:48px 0 32px}.sales .canopy{background:linear-gradient(180deg,#031b27f5,#031b27ac 34%,#031b2745 80%,#031b27a6),url(/studio.webp) center 30%/cover}.pitch h1{font-size:clamp(38px,10.3vw,66px)}.sample{justify-self:start}.estimate{grid-template-columns:1fr;gap:32px;padding:28px}.sales .overline{font-size:10px}.sales nav .btn{padding:9px 11px}.pitch .btn{padding:13px 14px;font-size:14px}.sales .grid{grid-template-columns:1fr}.sales nav .brand{font-size:18px}.flow article{padding-bottom:0}.sales h2{letter-spacing:-.04em}.sample{padding:18px}.pitch p{text-shadow:0 1px 5px #021922}}
 @media(max-width:490px){.pitch .btn{width:100%}.showcase{gap:38px}.sales .sample{width:100%}.sales nav .brand{gap:5px}.sample b{font-size:16px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+@media(max-width:640px){
+ .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;overflow:visible}
+ .days button{min-width:0;padding:10px 1px;font-size:12px;border-radius:10px}
+ .days strong{font-size:17px}
+ .slots button{min-height:44px}
+ .booking{padding-bottom:64px}
+ .sales .canopy{background-image:linear-gradient(180deg,#031b27fa,#031b27c9 49%,#031b2766 80%,#031b27b0),url(/studio.webp)}
+}
+@media(min-width:851px){.sales .canopy{background-image:linear-gradient(90deg,#041c27 35%,#041c2777 60%,#041c2716 88%),linear-gradient(0deg,#03192395,transparent 57%,#0319239c),url(/studio.webp)}}

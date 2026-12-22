@@ -61,3 +61,10 @@ test('Página comercial e controle de link inativo',()=>{
  vm.runInContext("panel.bill.active=true;panel.publicUrl='https://publica.example';dashboard()",ctx)
  assert.match(app.innerHTML,/https:\/\/publica.example\/a\/teste/)
 })
+test('Após o expediente a agenda pula o domingo e abre na segunda',async()=>{
+ const {ctx,click}=render(src,'/exemplo')
+ vm.runInContext("demo=false;shop.today=book.day='2026-12-19';shop.d.close=1080;Date.now=()=>Date.parse('2026-12-19T21:10:00Z');request=async()=>({slots:[540]})",ctx)
+ await click('service','0')
+ await click('staff','p1')
+ assert.equal(vm.runInContext('book.day',ctx),'2026-12-21')
+})

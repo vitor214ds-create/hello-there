@@ -58,7 +58,7 @@ function home(){
  <div class="grid">${[['chat','Envie só um link','Use a saudação do WhatsApp Business ou configure a API da Meta para responder automaticamente.'],['calendar','O cliente escolhe','O link mostra horários que comportam o serviço inteiro. O cliente reserva sem instalar outro aplicativo.'],['team','Acompanhe o dia','Veja quem chega em seguida, bloqueie a pausa do almoço e acompanhe o valor dos serviços concluídos.']].map(([i,h,p],j)=>`<article><div class="between"><span>${icon(i)}</span>0${j+1}</div><h3>${h}</h3><p>${p}</p></article>`).join('')}</div>
  <div class="estimate"><div><div class="overline">Faça a conta</div><h2>Quanto tempo você passa marcando horários?</h2><p>Estime o tempo mensal gasto com mensagens de agendamento. Ajuste os controles à sua rotina.</p><small>Estimativa para 22 dias de trabalho. A economia real depende do uso.</small></div>
  <div class="stack"><label>Conversas por dia <output id="nLabel">12</output><input type="range" min="1" max="50" value="12" id="chats"></label><label>Minutos por conversa <output id="mLabel">3</output><input type="range" min="1" max="12" value="3" id="mins"></label><div class="sum" id="sum" aria-live="polite">13 h 12 min</div><small>por mês respondendo sobre horários</small></div></div></section>
- <section class="wrap plans" id="planos"><div class="overline">Assinaturas mensais</div><h2>Quantas cadeiras tem a sua barbearia?</h2><p>Escolha pelo tamanho da equipe. A renovação mensal começa após o pagamento e segue até o cancelamento.</p>${cards()}
+ <section class="wrap plans" id="planos"><div class="overline">Assinaturas mensais</div><h2>Quantas cadeiras tem a sua barbearia?</h2><p>Escolha pelo tamanho da equipe. A ativação é feita com nossa equipe pelo Direct. A renovação mensal começa após o pagamento e segue até o cancelamento.</p>${cards()}
  <div class="row">${link('/simular','Simular pagamento','light')}<small>Experimente sem cartão ou cobrança.</small></div></section>
  <section class="wrap faq" id="duvidas"><h2>Antes de começar</h2>${[
  ['Posso usar meu WhatsApp Business?','Sim. Copie a mensagem pronta para a saudação do aplicativo. Para respostas automáticas pelo sistema, é necessário conectar um número habilitado na Cloud API da Meta.'],
@@ -74,7 +74,7 @@ function home(){
 function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','Início','light')}</nav><section class="entry stack">${html}</section></div>`}
 function auth(create){
  const selected=Number(new URLSearchParams(location.search).get('plano')||0)
- entry(create?`<h2>Crie sua agenda</h2><p>Você poderá revisar os horários e preços antes de divulgar o link.</p>
+ entry(create?`<h2>Crie sua agenda</h2><p>Configure seus horários e preços. O cadastro não libera a agenda pública automaticamente. Peça a ativação pelo Direct no painel.</p>
  <form id="register" class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
  <label>Plano mensal<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · ${price(fees[i])}/mês</option>`).join('')}</select></label>
  ${submit('Criar conta sem cobrança')}</form>${link('/entrar','Já tenho uma chave','light')}`:
@@ -157,7 +157,7 @@ function shareBox(){
  return `<div class="row">${btn('copy',icon('copy')+' Copiar link','dark',url())}<a href="${url()}" target="_blank" rel="noopener">Ver agenda pública ↗</a></div>`
 }
 function whatsapp(){
- const message=`Olá! Aqui é a equipe da ${panel.d.name}. Escolha seu serviço e horário aqui: ${url()}`
+ const message=`Olá! 👋 Agende seu horário com ${panel.d.name}. Escolha o serviço, o profissional e o melhor horário pelo link: ${url()}`
  const hook=(cloudBase||location.origin+'/api')+'/hook/'+panel.slug
  return `<h2>WhatsApp</h2><div class="stack"><div class="card stack">
  <h3>Mensagem de saudação</h3><p>No WhatsApp Business, abra Ferramentas comerciais, escolha Mensagem de saudação, ative o envio e cole a mensagem abaixo. Confira os destinatários e salve.</p>
@@ -178,7 +178,7 @@ function whatsapp(){
 function dashboard(){
  app.innerHTML=`<div class="shell"><nav>${brand}<div class="row"><span class="tag desktop">${plans[panel.d.plan]}</span>${btn('logout','Sair','tiny light')}</div></nav>
  <div class="tabs">${[['agenda','Agenda','calendar'],['settings','Barbearia','edit'],['whatsapp','WhatsApp','chat'],['plans','Planos','team']].map(([id,name,i])=>btn('tab',icon(i)+name,id===tab?'active':'',id)).join('')}</div>
- ${panel.bill?'<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+price(fees[panel.d.plan])+'/mês</strong><p>'+(panel.bill.active?(panel.bill.state==='trial'?'Teste sem cobrança. ':panel.bill.state==='cancelled'?'Renovação cancelada. ':'')+'Acesso até '+new Date(panel.bill.validUntil).toLocaleDateString('pt-BR'):panel.bill.url?'Aguardando pagamento. Após pagar, atualize o painel.':'Agenda pública inativa. Aguarde a liberação pelo suporte.')+'</p>'+(panel.bill.url?link(panel.bill.url,'Assinar pela Cakto'):'')+btn('refresh','Verificar assinatura','light')+'</section>':''}
+ ${panel.bill?'<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+price(fees[panel.d.plan])+'/mês</strong><p>'+(panel.bill.active?(panel.bill.state==='trial'?'Teste sem cobrança. ':panel.bill.state==='cancelled'?'Renovação cancelada. ':'')+'Acesso até '+new Date(panel.bill.validUntil).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):panel.bill.url?'Aguardando pagamento. Após pagar, atualize o painel.':'Agenda pública inativa. Solicite a ativação pelo Direct. Informe apenas o nome da barbearia, nunca a chave de acesso.')+'</p>'+(panel.bill.url?link(panel.bill.url,'Assinar pela Cakto'):!panel.bill.active||panel.bill.state==='trial'?link('https://ig.me/m/zbarberplus','Falar sobre a ativação','dark'):'')+btn('refresh','Verificar assinatura','light')+'</section>':''}
  <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Assinatura mensal</h2><p>Para alterar seu plano, entre em contato com o suporte.</p>${cards(true)}`}</div>`
 }
 async function refresh(day=panel?.day){
@@ -206,7 +206,16 @@ document.addEventListener('click',async e=>{
  case 'back':step--;break
  case 'day':book.day=v;break
  case 'service':book.service=+v;step=1;break
- case 'staff':book.barber=v;step=2;break
+ case 'staff':
+ book.barber=v
+ if(!demo&&book.day===shop.today){
+ const d=shop.d
+ const lastStart=Date.parse(shop.today+'T00:00:00-03:00')+(d.close-d.services[book.service].duration)*60000
+ if(Date.now()>=lastStart){
+ do{book.day=add(book.day,1)}while(!d.days.includes(new Date(book.day).getUTCDay()))
+ }
+ }
+ step=2;break
  case 'time':book.start=+v;step=3;break
  case 'tab':tab=v;return dashboard()
  case 'addStaff':return $('#team').insertAdjacentHTML('beforeend',teamRow({id:crypto.randomUUID(),name:''}))
@@ -214,7 +223,7 @@ document.addEventListener('click',async e=>{
  case 'remove':return el.parentElement.remove()
  case 'logout':await request('logout',{});if(cloudBase)sessionStorage.removeItem('zb');return location.assign('/')
  case 'new':if(!canShare())return notify('Ative a agenda pública primeiro.');return window.open(url(),'_blank','noopener')
- case 'refresh':return await refresh()
+ case 'refresh':el.disabled=true;try{await refresh();notify('Dados atualizados.')}finally{el.disabled=false}return
  case 'move':return await refresh(add(panel.day,+v))
  case 'today':return await refresh(null)
  case 'block':return pop('Bloquear horário',`<form id="block" class="stack"><label>Profissional<select name="barber">${panel.d.team.map(t=>`<option value="${t.id}">${x(t.name)}</option>`).join('')}</select></label>${inp('Data','day',panel.day,'type="date" required')}${inp('Início','start','12:00','type="time" required step="900"')}${inp('Minutos','duration',60,'type="number" required min="15" step="15"')}${submit('Bloquear')}</form>`)
