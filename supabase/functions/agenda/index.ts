@@ -21,13 +21,13 @@ const DB={prepare(query){return {bind(...args){
  }
  return {run,first:async()=>(await run())[0],all:async()=>({results:await run()})}
 }}}}
-const allowed=['https://id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app',Deno.env.get('PUBLIC_URL')]
+const allowed=['https://id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovableproject.com',Deno.env.get('PUBLIC_URL')]
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')||''
  const path=new URL(req.url).pathname.replace(/^.*?\/agenda\//,'/')
  const hook=path==='/cakto'||path.startsWith('/hook/')
- if(!hook&&!allowed.includes(origin))return new Response('Origem inválida',{status:403})
  const headers=new Headers({'Access-Control-Allow-Origin':allowed.includes(origin)?origin:'null','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'content-type,x-zb','Access-Control-Expose-Headers':'X-ZB','Vary':'Origin'})
+ if(!hook&&!allowed.includes(origin))return Response.json({error:'Origem inválida'},{status:403,headers})
  if(req.method==='OPTIONS')return new Response(null,{headers})
  const h=new Headers(req.headers)
  h.delete('cookie')
