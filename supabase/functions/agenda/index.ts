@@ -1,6 +1,6 @@
 // @ts-nocheck
 import postgres from "npm:postgres@3.4.7"
-import worker from "./worker.js"
+import worker,{cleanup} from "./worker.js"
 
 const sql=postgres(Deno.env.get('SUPABASE_DB_URL'),{prepare:false,max:2,idle_timeout:8,connect_timeout:8})
 const DB={prepare(query){return {bind(...args){
@@ -35,7 +35,19 @@ Deno.serve(async req=>{
  h.set('CF-Connecting-IP',req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||'unknown')
  const url=new URL(req.url)
  const api=new Request((hook?url.origin:origin)+'/api'+path+url.search,{method:req.method,headers:h,body:req.body})
- const env={DB,PUBLIC_URL:Deno.env.get('PUBLIC_URL')||'https://zbarberplus.lovable.app',WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE')}
+ const env={DB,PUBLIC_URL:Deno.env.get('PUBLIC_URL')||'https://zbarberplus.lovable.app',WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE'),CAKTO_TRIAL_VERIFIED:Deno.env.get('CAKTO_TRIAL_VERIFIED')}
+ // One cleanup per UTC day across isolates, retried on failure.
+ if(!hook&&typeof EdgeRuntime!=='undefined'){
+ const now=Date.now(),key='cleanup-'+Math.floor(now/86400000)
+ const sweep=async()=>{
+ const lock=await DB.prepare('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(id) DO NOTHING RETURNING id').bind(key,now+86400000).first()
+ if(lock)try{await cleanup(env)}catch(error){
+ await DB.prepare('DELETE FROM limits WHERE id=?').bind(key).run()
+ throw error
+ }
+ }
+ EdgeRuntime.waitUntil(sweep().catch(()=>console.error('Falha na limpeza da agenda')))
+ }
  const result=await worker.fetch(api,env)
  const cookie=result.headers.get('set-cookie')
  if(cookie)headers.set('X-ZB',cookie.split(';')[0].slice(3))

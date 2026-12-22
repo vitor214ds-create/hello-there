@@ -118,6 +118,7 @@ test('Assinaturas Cakto por plano, aprovação, renovação, duplicata, cancelam
  delete env.LOCAL_TEST
  env.CAKTO_SECRET=randomBytes(24).toString('hex')
  env.CAKTO_LIVE='true'
+ env.CAKTO_TRIAL_VERIFIED='true'
  const {cookie}=await register('loja',plan)
  const panel=async()=>(await call('panel',undefined,cookie)).bill
  const bill=await panel()
@@ -188,4 +189,50 @@ test('Uma alteração de equipe não pode ocultar reservas futuras',async t=>{
  d.team=[{id:'p2',name:'João'}]
  await call('settings',{d,version},cookie,409)
  await call(slots.replace('service=0','service='),undefined,'',400)
+})
+
+for(const [plan,price] of [29.90,49.90,79.90].entries())test('Cloud: 7 dias com cartão, pagamento e estorno, plano '+plan,async t=>{
+ const cloud=(await import('../supabase/functions/agenda/worker.js')).default
+ const {env,register,call}=setup(t)
+ delete env.LOCAL_TEST
+ env.CAKTO_SECRET=randomBytes(32).toString('hex')
+ env.CAKTO_LIVE='true'
+ const {cookie}=await register('loja',plan)
+ const panel=async()=>(await call('panel',undefined,cookie)).bill
+ assert.equal((await panel()).url,null)
+ env.CAKTO_TRIAL_VERIFIED='true'
+ const link=new URL((await panel()).url)
+ const start=Date.now()-3600000,end=start+7*86400000
+ const subscription={id:'sub-1',status:'trial',trial_days:7,created_at:new Date(start).toISOString(),next_payment_date:new Date(end).toISOString()}
+ const data={id:'ord1',product:{id:'5d5f72fc-098a-4061-8762-2a6baa21e16e'},paymentMethod:'credit_card',currency:'BRL',offer:{id:link.pathname.slice(1).split('_')[0],price},callback:link.searchParams.get('callback'),subscription}
+ async function send(change={},event='subscription_created'){
+ const body=JSON.stringify({event,data:{...data,...change}}),ts=String(Math.floor(Date.now()/1000))
+ const response=await cloud.fetch(new Request(base+'/api/cakto',{method:'POST',body,headers:{'X-Cakto-Timestamp':ts,'X-Cakto-Signature':'v1='+createHmac('sha256',env.CAKTO_SECRET).update(ts+'.'+body).digest('hex')}}),env)
+ return response.status
+ }
+ for(const change of [{paymentMethod:'pix'},{paymentMethod:null},{subscription:{...subscription,trial_days:8}},{offer:{...data.offer,price:1}},{callback:'wrong'},{subscription:{...subscription,next_payment_date:new Date(end+90000).toISOString()}}]){
+ assert.equal(await send(change),422)
+ assert.equal((await panel()).active,false)
+ }
+ assert.equal(await send(),200)
+ assert.equal((await panel()).validUntil,end)
+ assert.equal((await panel()).url,null)
+ await call('shop?shop=loja')
+ await send({id:null},'subscription_paused')
+ assert.equal((await panel()).active,false)
+ await send({id:null},'subscription_resumed')
+ assert.equal((await panel()).state,'trial')
+ await send({id:null},'subscription_canceled')
+ await send()
+ assert.equal((await panel()).state,'cancelled')
+ env.DB.prepare('UPDATE billing SET valid_until=0').bind().run()
+ await send({},'subscription_renewal_refused')
+ await call('shop?shop=loja',undefined,'',403)
+ const now=Date.now(),next=now+31*86400000
+ const paid={id:'ord2',amount:price,baseAmount:price,status:'paid',paidAt:new Date(now).toISOString(),subscription:{...subscription,status:'active',next_payment_date:new Date(next).toISOString()}}
+ assert.equal(await send(paid,'subscription_renewed'),200)
+ assert.equal((await panel()).validUntil,next)
+ await send(paid,'chargeback')
+ await send(paid,'subscription_renewed')
+ assert.equal((await panel()).active,false)
 })

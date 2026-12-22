@@ -9,7 +9,14 @@ async function billing(env,slug,plan){
  await sql(env,'INSERT INTO billing(shop,callback,plan) VALUES(?,?,?) ON CONFLICT(shop) DO NOTHING',slug,crypto.randomUUID(),plan).run()
  row=await sql(env,'SELECT * FROM billing WHERE shop=?',slug).first()
  }
- return {state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:env.CAKTO_LIVE==='true'&&env.CAKTO_SECRET?.length>=20&&['pending','trial'].includes(row.state)?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
+ return {linked:!!row.subscription,state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:env.CAKTO_LIVE==='true'&&env.CAKTO_TRIAL_VERIFIED==='true'&&env.CAKTO_SECRET?.length>=20&&row.state==='pending'&&!row.subscription?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
+}
+const day=86400000
+function periodEnd(subscription,paid){
+ const next=Date.parse(subscription.next_payment_date??subscription.nextPaymentDate)
+ if(next>=paid+27*day&&next<=paid+32*day)return next
+ // Configured monthly offer uses a 30-day recurrence when no date is sent.
+ return paid+30*day
 }
 const enc=s=>new TextEncoder().encode(s)
 async function receive(req,env){
@@ -33,26 +40,44 @@ async function receive(req,env){
  for(let i=0;i<32;i++)mismatch|=actual[i]^expected[i]
  check(!mismatch,'Credencial inválida.',403)
  }
+ check(payload&&typeof payload==='object'&&!Array.isArray(payload),'Evento inválido.',400)
  const {event,data:d}=payload
  const ok=()=>Response.json({ok:true})
  if(!d||Array.isArray(d)||d.product?.id!=='5d5f72fc-098a-4061-8762-2a6baa21e16e'||(d.pix&&d.card&&d.boleto))return ok()
  const db=(q,...a)=>sql(env,q,...a)
  const sub=d.subscription?.id,order=d.id
- if(!sub||!order)return ok()
- const row=await db('SELECT * FROM billing WHERE subscription=? OR (subscription IS NULL AND callback=?) ORDER BY subscription DESC LIMIT 1',String(sub),d.callback||'').first()
+ if(!sub)return ok()
+ if(!order&&!['subscription_canceled','subscription_paused','subscription_resumed'].includes(event))return ok()
+ const row=await db('SELECT * FROM billing WHERE subscription=? OR (subscription IS NULL AND callback=?) ORDER BY (subscription IS NULL) ASC LIMIT 1',String(sub),d.callback||'').first()
  check(row,'Compra sem vínculo.',422)
- if(['refund','chargeback'].includes(event)){
+ if(event==='subscription_created'&&d.subscription.status==='trial'){
+ if(row.subscription===String(sub))return ok() // retries never restart the clock
+ const a=d.subscription
+ const start=Date.parse(a.created_at??a.createdAt??d.createdAt)
+ const end=Date.parse(a.next_payment_date??a.nextPaymentDate)
+ check(env.CAKTO_TRIAL_VERIFIED==='true'&&env.CAKTO_LIVE==='true','Teste indisponível.',503)
+ check(row.state==='pending'&&row.callback===d.callback&&d.currency==='BRL'&&
+ ['credit_card','threeDs'].includes(d.paymentMethod)&&Number(a.trial_days??a.trialDays)===7&&
+ d.offer?.id===links[row.plan].split('_')[0]&&Math.round(Number(d.offer.price)*100)===prices[row.plan]&&
+ start<=Date.now()+60000&&end>Date.now()&&Math.abs(end-start-7*day)<=60000,
+ 'Confira a oferta, o cartão e as datas do teste.',422)
+ const saved=await db("UPDATE billing SET subscription=?,state='trial',valid_until=?,last_order=? WHERE shop=? AND state='pending' AND subscription IS NULL RETURNING shop",String(sub),Math.min(end,start+7*day),order,row.shop).first()
+ check(saved,'Assinatura já vinculada.',409)
+ }else if(event==='subscription_resumed'){
+ if(row.state==='paused'&&row.valid_until>Date.now())await db("UPDATE billing SET state=? WHERE shop=? AND subscription=? AND state='paused'",row.paid_at?'active':'trial',row.shop,String(sub)).run()
+ }else if(['refund','chargeback'].includes(event)){
  await db("INSERT INTO payments VALUES(?,?,'revoked') ON CONFLICT(order_id) DO UPDATE SET state='revoked'",order,row.shop).run()
  await db("UPDATE billing SET state='revoked', valid_until=0 WHERE shop=? AND last_order=?",row.shop,order).run()
  }else if(['subscription_canceled','subscription_paused'].includes(event)){
  await db("UPDATE billing SET state=? WHERE shop=? AND subscription=? AND state!='revoked'",event==='subscription_paused'?'paused':'cancelled',row.shop,String(sub)).run()
  }else if(['purchase_approved','subscription_created','subscription_renewed'].includes(event)&&d.status==='paid'){
  const paid=Date.parse(d.paidAt)
+ check(!d.offer?.id||d.offer.id===links[row.plan].split('_')[0],'Oferta incorreta.',422)
  check(d.currency==='BRL'&&Math.round(d.amount*100)===prices[row.plan]&&Math.round(d.baseAmount*100)===prices[row.plan]&&Number.isFinite(paid)&&paid<=Date.now()+300000,'Dados inconsistentes.',422)
  await db("INSERT INTO payments VALUES(?,?,'paid') ON CONFLICT(order_id) DO NOTHING",order,row.shop).run()
  await db(`UPDATE billing SET subscription=?,state='active',valid_until=?,paid_at=?,last_order=?
- WHERE shop=? AND paid_at<? AND (subscription IS NULL OR subscription=?)
- AND EXISTS(SELECT 1 FROM payments WHERE order_id=? AND shop=? AND state='paid')`,String(sub),paid+30*86400000,paid,order,row.shop,paid,String(sub),order,row.shop).run()
+ WHERE shop=? AND paid_at<? AND (last_order IS NULL OR last_order<>? OR paid_at=0) AND (subscription IS NULL OR subscription=?)
+ AND EXISTS(SELECT 1 FROM payments WHERE order_id=? AND shop=? AND state='paid')`,String(sub),periodEnd(d.subscription,paid),paid,order,row.shop,paid,order,String(sub),order,row.shop).run()
  }
  return ok()
 }

@@ -58,8 +58,8 @@ function home(){
  <div class="grid">${[['chat','Envie só um link','Use a saudação do WhatsApp Business ou configure a API da Meta para responder automaticamente.'],['calendar','O cliente escolhe','O link mostra horários que comportam o serviço inteiro. O cliente reserva sem instalar outro aplicativo.'],['team','Acompanhe o dia','Veja quem chega em seguida, bloqueie a pausa do almoço e acompanhe o valor dos serviços concluídos.']].map(([i,h,p],j)=>`<article><div class="between"><span>${icon(i)}</span>0${j+1}</div><h3>${h}</h3><p>${p}</p></article>`).join('')}</div>
  <div class="estimate"><div><div class="overline">Faça a conta</div><h2>Quanto tempo você passa marcando horários?</h2><p>Estime o tempo mensal gasto com mensagens de agendamento. Ajuste os controles à sua rotina.</p><small>Estimativa para 22 dias de trabalho. A economia real depende do uso.</small></div>
  <div class="stack"><label>Conversas por dia <output id="nLabel">12</output><input type="range" min="1" max="50" value="12" id="chats"></label><label>Minutos por conversa <output id="mLabel">3</output><input type="range" min="1" max="12" value="3" id="mins"></label><div class="sum" id="sum" aria-live="polite">13 h 12 min</div><small>por mês respondendo sobre horários</small></div></div></section>
- <section class="wrap plans" id="planos"><div class="overline">Assinaturas mensais</div><h2>Quantas cadeiras tem a sua barbearia?</h2><p>Escolha pelo tamanho da equipe. A ativação é feita com nossa equipe pelo Direct. A renovação mensal começa após o pagamento e segue até o cancelamento.</p>${cards()}
- <div class="row">${link('/simular','Simular pagamento','light')}<small>Experimente sem cartão ou cobrança.</small></div></section>
+ <section class="wrap plans" id="planos"><div class="overline">Assinaturas mensais</div><h2>Quantas cadeiras tem a sua barbearia?</h2><p>Escolha pelo tamanho da equipe. Crie seu cadastro e consulte a ativação no painel. O cadastro não inicia o teste. Confira a data da primeira cobrança e eventuais taxas antes de assinar.</p>${cards()}
+ <div class="row">${link('/simular','Simular pagamento','light')}<small>Simulação fictícia. Não ativa a agenda nem cobra o cartão.</small></div></section>
  <section class="wrap faq" id="duvidas"><h2>Antes de começar</h2>${[
  ['Posso usar meu WhatsApp Business?','Sim. Copie a mensagem pronta para a saudação do aplicativo. Para respostas automáticas pelo sistema, é necessário conectar um número habilitado na Cloud API da Meta.'],
  ['O que acontece se duas pessoas escolherem o mesmo horário?','A primeira reserva confirmada ocupa a cadeira. A segunda pessoa recebe a agenda atualizada para escolher outro horário.'],
@@ -74,7 +74,7 @@ function home(){
 function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','Início','light')}</nav><section class="entry stack">${html}</section></div>`}
 function auth(create){
  const selected=Number(new URLSearchParams(location.search).get('plano')||0)
- entry(create?`<h2>Crie sua agenda</h2><p>Configure seus horários e preços. O cadastro não libera a agenda pública automaticamente. Peça a ativação pelo Direct no painel.</p>
+ entry(create?`<h2>Crie sua agenda</h2><p>Configure seus horários e preços. O cadastro não libera a agenda pública automaticamente. Veja as condições de ativação no painel. Nunca informe o cartão pelo Direct.</p>
  <form id="register" class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
  <label>Plano mensal<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · ${price(fees[i])}/mês</option>`).join('')}</select></label>
  ${submit('Criar conta sem cobrança')}</form>${link('/entrar','Já tenho uma chave','light')}`:
@@ -87,7 +87,7 @@ function pop(title,content){
  modal.innerHTML=`<div class="between"><h3>${title}</h3>${btn('close','Fechar','tiny light')}</div>${content}`
  modal.showModal()
 }
-function privacy(){pop('Uso de dados','<p>A barbearia recebe nome e telefone para organizar a reserva e entrar em contato sobre o atendimento. Esses dados são removidos ao concluir ou cancelar, ou após 30 dias da data agendada na limpeza diária.</p><p>Guarde o link de cancelamento em sigilo. Para correções, procure a barbearia. O painel usa um cookie de sessão por até sete dias. A integração opcional envia a resposta pelo WhatsApp da Meta.</p>')}
+function privacy(){pop('Uso de dados','<p>A barbearia recebe nome e telefone para organizar a reserva e entrar em contato sobre o atendimento. Esses dados são removidos ao concluir ou cancelar, ou na limpeza executada com o uso do sistema após 30 dias da data marcada.</p><p>Guarde o link de cancelamento em sigilo. Para correções, procure a barbearia. A sessão expira em até sete dias. Na versão online, a chave de sessão fica no armazenamento temporário da aba. A integração opcional envia a resposta pelo WhatsApp da Meta.</p>')}
 const example={name:'Barbearia Central',team:[{id:'p1',name:'Rafa'},{id:'p2',name:'Bruno'}],services:[{name:'Corte',duration:45,price:4500},{name:'Barba',duration:30,price:3000},{name:'Corte + barba',duration:60,price:6500}],days:[1,2,3,4,5,6]}
 const pick=(action,i,a,b,c)=>btn(action,`<span>${x(a)}<br><small>${x(b)}</small></span><span>${c} ${icon('arrow')}</span>`,'choice',i)
 async function booking(){
@@ -175,10 +175,33 @@ function whatsapp(){
  ${panel.wa?btn('disconnect','Desconectar WhatsApp','light danger'):''}</div></div>`
 }
 
+function subscriptionCard(){
+ const bill=panel.bill
+ if(!bill)return ''
+ const value=price(fees[panel.d.plan])
+ const until=new Date(bill.validUntil).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})
+ const manage=link('https://assinatura.cakto.com.br/','Gerenciar ou cancelar','light')
+ const support=link('https://ig.me/m/zbarberplus','Falar com a equipe','dark')
+ let message='Agenda pública inativa. O cadastro não gera cobrança. Fale com a equipe para consultar a ativação. Nunca envie sua chave ou cartão pelo Direct.'
+ let action=support
+ if(bill.active){
+ message='Acesso até '+until+' (Brasília).'
+ action=bill.linked?manage:support
+ if(bill.state==='trial')message=bill.linked?'Teste com cartão até '+until+' (Brasília). Depois, renovação automática de '+value+'/mês, mais eventuais taxas do checkout. Cancele antes desse horário para evitar a cobrança.':'Acesso piloto sem cobrança automática. '+message
+ if(bill.state==='cancelled')message='Renovação cancelada. '+message
+ }else if(bill.linked){
+ message='Agenda inativa. Consulte a situação da sua assinatura na Cakto.'
+ action=manage
+ }else if(bill.url&&bill.state==='pending'&&bill.url.startsWith('https://pay.cakto.com.br/')){
+ message='7 dias grátis após a confirmação do cartão na Cakto. Depois, '+value+' por mês até cancelar. Confira as taxas e a data da primeira cobrança. Se aparecer cobrança imediata, não conclua. Cancele antes do fim do teste para não pagar.'
+ action=link(bill.url,'Iniciar 7 dias com cartão')+manage
+ }
+ return '<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+value+'/mês</strong><p>'+x(message)+'</p><div class="row">'+action+btn('refresh','Verificar assinatura','light')+'</div></section>'
+}
 function dashboard(){
  app.innerHTML=`<div class="shell"><nav>${brand}<div class="row"><span class="tag desktop">${plans[panel.d.plan]}</span>${btn('logout','Sair','tiny light')}</div></nav>
  <div class="tabs">${[['agenda','Agenda','calendar'],['settings','Barbearia','edit'],['whatsapp','WhatsApp','chat'],['plans','Planos','team']].map(([id,name,i])=>btn('tab',icon(i)+name,id===tab?'active':'',id)).join('')}</div>
- ${panel.bill?'<section class="info gap"><strong>'+plans[panel.d.plan]+' · '+price(fees[panel.d.plan])+'/mês</strong><p>'+(panel.bill.active?(panel.bill.state==='trial'?'Teste sem cobrança. ':panel.bill.state==='cancelled'?'Renovação cancelada. ':'')+'Acesso até '+new Date(panel.bill.validUntil).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):panel.bill.url?'Aguardando pagamento. Após pagar, atualize o painel.':'Agenda pública inativa. Solicite a ativação pelo Direct. Informe apenas o nome da barbearia, nunca a chave de acesso.')+'</p>'+(panel.bill.url?link(panel.bill.url,'Assinar pela Cakto'):!panel.bill.active||panel.bill.state==='trial'?link('https://ig.me/m/zbarberplus','Falar sobre a ativação','dark'):'')+btn('refresh','Verificar assinatura','light')+'</section>':''}
+ ${subscriptionCard()}
  <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Assinatura mensal</h2><p>Para alterar seu plano, entre em contato com o suporte.</p>${cards(true)}`}</div>`
 }
 async function refresh(day=panel?.day){
@@ -311,6 +334,7 @@ async function start(){
  if(path==='/simular')return simulate()
  if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
  if(path==='/painel'){if(location.hash==='#settings')tab='settings';return refresh()}
+ if(path==='/cancelar'&&!/^#[0-9a-f]{64}$/.test(location.hash))return entry('<h2>Link incompleto</h2><p>Abra o link privado inteiro que você recebeu ao confirmar a reserva.</p>')
  if(path==='/cancelar')return entry(`<h2>Cancelar reserva?</h2><p>O horário voltará a ficar disponível para outras pessoas.</p><form id="cancelSelf">${submit('Confirmar cancelamento')}</form>`)
  if(path.startsWith('/a/')||path==='/exemplo'){
  demo=path==='/exemplo';slug=path.split('/')[2]
