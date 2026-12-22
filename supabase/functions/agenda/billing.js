@@ -21,9 +21,10 @@ async function receive(req,env){
  let payload
  try{payload=JSON.parse(raw)}catch{check(false,'Evento inválido.',400)}
  if(ts!==null||req.headers.has('X-Cakto-Signature')){
- check(/^\d+$/.test(ts)&&Math.abs(+ts*1000-Date.now())<300000&&/^v1=[a-f0-9]{64}$/.test(sig),'Assinatura inválida.',403)
+ check(/^\d+$/.test(ts)&&/^v1=[a-f0-9]{64}$/.test(sig),'Formato dos cabeçalhos inválido.',403)
+ check(Math.abs(+ts*1000-Date.now())<300000,'Data fora da janela de validação.',403)
  const key=await crypto.subtle.importKey('raw',enc(env.CAKTO_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify'])
- check(await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.slice(3).match(/../g),n=>parseInt(n,16)),enc(ts+'.'+raw)),'Assinatura inválida.',403)
+ check(await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.slice(3).match(/../g),n=>parseInt(n,16)),enc(ts+'.'+raw)),'Assinatura divergente.',403)
  }else{
  // Legacy/test delivery: authenticate the shared body secret only when both headers are absent.
  check(new URL(req.url).protocol==='https:'&&typeof payload?.secret==='string','Credencial ausente.',403)
