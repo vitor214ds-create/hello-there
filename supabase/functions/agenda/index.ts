@@ -21,7 +21,7 @@ const DB={prepare(query){return {bind(...args){
  }
  return {run,first:async()=>(await run())[0],all:async()=>({results:await run()})}
 }}}}
-const allowed=['https://id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovableproject.com',Deno.env.get('PUBLIC_URL')]
+const allowed=['https://zbarberplus.lovable.app','https://id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','https://c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovableproject.com',Deno.env.get('PUBLIC_URL')]
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')||''
  const path=new URL(req.url).pathname.replace(/^.*?\/agenda\//,'/')
@@ -35,7 +35,7 @@ Deno.serve(async req=>{
  h.set('CF-Connecting-IP',req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||'unknown')
  const url=new URL(req.url)
  const api=new Request((hook?url.origin:origin)+'/api'+path+url.search,{method:req.method,headers:h,body:req.body})
- const env={DB,PUBLIC_URL:Deno.env.get('PUBLIC_URL'),WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE')}
+ const env={DB,PUBLIC_URL:Deno.env.get('PUBLIC_URL')||'https://zbarberplus.lovable.app',WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE')}
  const result=await worker.fetch(api,env)
  const cookie=result.headers.get('set-cookie')
  if(cookie)headers.set('X-ZB',cookie.split(';')[0].slice(3))
@@ -43,4 +43,5 @@ Deno.serve(async req=>{
  headers.set('Cache-Control','no-store')
  return new Response(result.body,{status:result.status,headers})
 })
+
 

@@ -11,7 +11,7 @@ function api(hostname,preview=false){
 }
 test('API Cloud habilitada apenas no ambiente Lovable',()=>{
   const endpoint='https://c--927092b6-7605-47b5-a76a-ac445c4aa0d2-prod.lovable.cloud/functions/v1/agenda'
-  for(const host of ['id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','oi-creation-club.lovable.app'])assert.equal(api(host),endpoint)
+  for(const host of ['id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app','zbarberplus.lovable.app'])assert.equal(api(host),endpoint)
   assert.equal(api('localhost',true),endpoint)
 })
 test('Execução local comum mantém API local',()=>{
@@ -32,6 +32,7 @@ test('Origem exata do iframe e origens anteriores passam pela validação Cloud'
     worker:{fetch:async()=>Response.json({error:'Sessão ausente'},{status:401})}
   })
   for(const origin of [
+    'https://zbarberplus.lovable.app',
     'https://c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovableproject.com',
     'https://id-preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app',
     'https://preview--c64056e3-5bb8-433c-a1be-6b6c8f8af450.lovable.app'
