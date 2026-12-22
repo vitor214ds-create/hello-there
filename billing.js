@@ -15,12 +15,24 @@ const enc=s=>new TextEncoder().encode(s)
 async function receive(req,env){
  check(req.method==='POST'&&env.CAKTO_SECRET?.length>=20,'Indisponível.',503)
  const ts=req.headers.get('X-Cakto-Timestamp'),sig=req.headers.get('X-Cakto-Signature')||''
- check(/^\d+$/.test(ts)&&Math.abs(+ts*1000-Date.now())<300000&&/^v1=[a-f0-9]{64}$/.test(sig),'Assinatura inválida.',403)
  check(Number(req.headers.get('Content-Length'))<=262144,'Evento muito grande.',413)
  const raw=await req.text()
+ check(raw.length<=262144,'Evento muito grande.',413)
+ let payload
+ try{payload=JSON.parse(raw)}catch{check(false,'Evento inválido.',400)}
+ if(ts!==null||req.headers.has('X-Cakto-Signature')){
+ check(/^\d+$/.test(ts)&&Math.abs(+ts*1000-Date.now())<300000&&/^v1=[a-f0-9]{64}$/.test(sig),'Assinatura inválida.',403)
  const key=await crypto.subtle.importKey('raw',enc(env.CAKTO_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify'])
  check(await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.slice(3).match(/../g),n=>parseInt(n,16)),enc(ts+'.'+raw)),'Assinatura inválida.',403)
- const {event,data:d}=JSON.parse(raw)
+ }else{
+ // Legacy/test delivery: authenticate the shared body secret only when both headers are absent.
+ check(new URL(req.url).protocol==='https:'&&typeof payload?.secret==='string','Credencial ausente.',403)
+ const [actual,expected]=await Promise.all([payload.secret,env.CAKTO_SECRET].map(async value=>new Uint8Array(await crypto.subtle.digest('SHA-256',enc(value)))))
+ let mismatch=0
+ for(let i=0;i<32;i++)mismatch|=actual[i]^expected[i]
+ check(!mismatch,'Credencial inválida.',403)
+ }
+ const {event,data:d}=payload
  const ok=()=>Response.json({ok:true})
  if(!d||Array.isArray(d)||d.product?.id!=='5d5f72fc-098a-4061-8762-2a6baa21e16e'||(d.pix&&d.card&&d.boleto))return ok()
  const db=(q,...a)=>sql(env,q,...a)

@@ -143,3 +143,12 @@ test('Assinaturas Cakto por plano, aprovação, renovação, duplicata, cancelam
  }
 })
 
+
+test('Cakto exige segredo em HTTPS sem cabeçalhos e rejeita assinatura incompleta',async t=>{
+ const {env}=setup(t)
+ env.CAKTO_SECRET=randomBytes(24).toString('hex')
+ const post=async(secret,headers={})=>(await worker.fetch(new Request(base+'/api/cakto',{method:'POST',headers,body:JSON.stringify({secret,event:'purchase_approved',data:{id:'test'}})}),env)).status
+ assert.equal(await post('errado'),403)
+ assert.equal(await post(env.CAKTO_SECRET),200)
+ assert.equal(await post(env.CAKTO_SECRET,{'X-Cakto-Signature':'invalid'}),403)
+})
