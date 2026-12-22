@@ -50,7 +50,7 @@ function home(){
  <h1>O cliente agenda.<br><em>Você continua<br>o corte.</em></h1>
  <p>Chega de parar o atendimento para responder “tem horário hoje?”. Envie um link pelo WhatsApp e deixe o cliente escolher o serviço, o barbeiro e a hora.</p>
  <div class="row">${link('/criar','Criar minha agenda '+icon('arrow'),'mint')}${link('/exemplo','Testar como cliente','outline')}</div>
- <small>A partir de ${price(fees[0])}/mês · Cadastro sem cobrança</small></div>
+ <small>A partir de ${price(fees[0])}/mês · Cadastro sem cobrança</small><div class="gap"><a class="peek" href="/painel?demo=1">Ver painel do barbeiro ${icon('arrow')}</a></div></div>
  <aside class="sample"><div class="between"><b>${icon('calendar')} Corte + barba</b><small>Exemplo · 60 min</small></div>
  <p>Escolha um horário para experimentar</p><div class="trytimes">${['10:00','14:30','16:00'].map(h=>btn('sample',h,'',h)).join('')}</div>
  <div id="sampleResult" aria-live="polite">${icon('clock')} Toque em um horário acima</div></aside></section></div></header>
@@ -121,19 +121,64 @@ async function booking(){
 
 const url=()=>panel.publicUrl?panel.publicUrl+'/a/'+panel.slug:cloudBase?'':location.origin+'/a/'+panel.slug
 const weekdays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
-function agenda(){
- const {d,visits,day,report}=panel,visible=visits.filter(v=>!filter||v.barber===filter)
- const list=visible.filter(v=>v.status!=='blocked')
- const done=list.filter(v=>v.status==='done')
- return `<div class="between"><h2>Minha agenda</h2><div class="row">${btn('block',icon('clock')+' Bloquear','light')}${canShare()?btn('new',icon('plus')+' Agendar','dark'):''}</div></div>
- <div class="between gap"><div class="row">${btn('move','‹ Anterior','tiny light',-1)}${btn('today','Hoje','tiny light')}${btn('move','Próximo ›','tiny light',1)}</div><div class="row"><label>Data<input type="date" id="panelDay" value="${day}"></label>${d.plan>0?`<label>Profissional<select id="filter"><option value="">Todos</option>${d.team.map(t=>`<option ${filter===t.id?'selected':''} value="${t.id}">${x(t.name)}</option>`).join('')}</select></label>`:''}</div></div>
- <div class="metrics gap">${[['Reservas',list.length],['Concluídos',done.length],['Realizado',price(done.reduce((a,b)=>a+b.price,0))]].map(([k,n])=>`<div class="card"><small>${k}</small><div class="big">${n}</div></div>`).join('')}</div>
- <div class="card gap"><div class="between"><b>${fmt(day)} · Brasília</b>${btn('refresh','Atualizar','tiny light')}</div>
- ${visible.map(v=>`<div class="item"><div><b>${time(v.start)}</b><br><small>até ${time(v.end)}</small></div><div><b>${x(v.name||v.service)}</b><br><small>${x(v.staff)} ${v.name?' · '+x(v.service):''} ${v.status==='blocked'?'':' · '+price(v.price)}</small>
- ${v.phone?`<br><a href="https://wa.me/55${v.phone}" target="_blank" rel="noopener noreferrer">${icon('chat')} ${v.phone}</a>`:''}</div><div class="row">${v.status==='done'?'<span class="tag">Concluído</span>':(v.status==='booked'?btn('done','Concluir','mint tiny',v.id):'')+btn('cancel',v.status==='blocked'?'Liberar':'Cancelar','light danger tiny',v.id)}</div></div>`).join('')||'<p class="gap">Nenhum horário registrado para esta seleção.</p>'}</div>
- ${report?`<div class="info gap">Equipe inteira em ${fmt(day,{month:'long',year:'numeric'})} · ${report.total} serviços concluídos · <b>${price(report.revenue)}</b></div>`:''}
- <div class="card gap"><h3>Link da sua barbearia</h3><p>Revise os serviços e os preços antes de divulgar.</p>${shareBox()}</div>`
+let phase='all',previewPanel=false,loadedAt=0,followingToday=true
+const sampleDay=()=>new Date(Date.now()-10800000).toISOString().slice(0,10)
+function samplePanel(day=sampleDay()){
+ const today=sampleDay()
+ const visits=day===today?[
+ ['Carlos Lima',540,0,0,'done'],['Miguel Rosa',555,1,1,'done'],['Lucas Silva',600,0,2,'booked'],['Arthur Reis',630,1,0,'booked'],['Pausa',720,0,2,'blocked'],['Pedro Costa',840,0,1,'booked'],['João Melo',945,1,2,'booked']
+ ].map(([name,start,i,j,status],id)=>{
+ const staff=example.team[i],service=example.services[j]
+ return {id,start,end:start+service.duration,barber:staff.id,staff:staff.name,service:status==='blocked'?name:service.name,price:service.price,name:status==='booked'?name:null,status}
+ }):[]
+ return {day,today,d:{...example,plan:1,open:540,close:1080},visits}
 }
+function dayView(contact=()=>'',commands=()=>''){
+ const {d,visits,day}=panel
+ const visible=visits.filter(v=>!filter||v.barber===filter).sort((a,b)=>a.start-b.start)
+ const jobs=visible.filter(v=>v.status!=='blocked'),done=jobs.filter(v=>v.status==='done'),pending=jobs.filter(v=>v.status==='booked')
+ const money=rows=>price(rows.reduce((a,v)=>a+v.price,0))
+ const today=previewPanel?panel.today:sampleDay(),now=day<today?1440:day>today?0:previewPanel?615:Math.floor((Date.now()-Date.parse(day+'T00:00:00-03:00'))/60000)
+ const next=pending.find(v=>v.end>now),late=pending.filter(v=>v.end<=now).length
+ const selected=visible.filter(v=>phase==='all'||v.status===phase)
+ const label=v=>v.status==='blocked'?'Bloqueado':v.status==='done'?'Concluído':v.end<=now?'Revisar':v.start<=now?'Neste horário':'Agendado'
+ const offset=(new Date(day).getUTCDay()+6)%7
+ const week=Array.from({length:7},(_,i)=>add(day,i-offset))
+ const data=[['Reservas',jobs.length,'calendar'],['Concluídos',done.length,'check'],['A realizar',money(pending),'clock'],['Realizado',money(done),'team']]
+ const fmtDay=fmt(day,{month:'long',year:'numeric'})
+ return `<div class="board">
+ <div class="between boardhead"><div><small>${x(d.name)} · Brasília</small><h2>Minha agenda</h2></div>
+ <div class="row">${previewPanel?'<span class="tag">Exemplo fictício · 10h15</span>':btn('block',icon('clock')+' Bloquear','light')+(canShare()?btn('new',icon('plus')+' Agendar','dark'):'')}</div></div>
+ <section class="datebar"><div class="between"><div class="row">${btn('move','‹ Semana','light tiny',-7)}<b>${fmtDay}</b>${btn('move','Semana ›','light tiny',7)}</div>
+ <div class="row">${btn('today','Hoje','light tiny')}<input type="date" aria-label="Escolher data" id="panelDay" value="${day}"></div></div>
+ <div class="weekstrip">${week.map((a,i)=>`<button type="button" data-act="pickDay" data-v="${a}" aria-label="${fmt(a)}" aria-pressed="${day===a}" class="${day===a?'chosen':''} ${a===today?'current':''}">${weekdays[(i+1)%7]}<b>${a.slice(-2)}</b></button>`).join('')}</div></section>
+ <div class="boardtools between"><b>${day===today?'Hoje · ':''}${fmt(day)}</b>${d.plan>0?`<select aria-label="Filtrar por profissional" id="filter"><option value="">Toda a equipe</option>${d.team.map(t=>`<option ${filter===t.id?'selected':''} value="${x(t.id)}">${x(t.name)}</option>`).join('')}</select>`:''}</div>
+ <div class="kpis">${data.map(([name,value,k])=>`<div><small>${icon(k)} ${name}</small><strong>${value}</strong></div>`).join('')}</div>
+ <div class="boardgrid"><aside>
+ <div class="spot"><small>${icon('clock')} ${next&&next.start<=now?'Horário atual':'Próximo atendimento'}</small>
+ ${next?`<strong>${time(next.start)} <small>até ${time(next.end)}</small></strong><h3>${x(next.name)}</h3><div>${x(next.service)} · ${x(next.staff)}</div>${contact(next)}`:'<h3>Sem próximos horários nesta data</h3>'}
+ ${late?`<p>${late} ${late===1?'atendimento para revisar':'atendimentos para revisar'}</p>`:''}</div>
+ <section class="card pace"><b>Progresso do dia</b><div class="progress"><div style="width:${jobs.length?done.length/jobs.length*100:0}%"></div></div><small>${done.length} de ${jobs.length} concluídos · ${visible.length-jobs.length} bloqueios</small>
+ ${d.team.filter(t=>!filter||t.id===filter).map(t=>`<div class="between"><span>${x(t.name)}</span><b>${jobs.filter(v=>v.barber===t.id).length}</b></div>`).join('')}</section>
+ </aside><section class="card diary"><div class="between"><h3>Horários</h3>${previewPanel?'':btn('refresh','Atualizar','light tiny')}</div>
+ ${previewPanel?'':`<small id="syncState" role="status">Atualizado às ${new Date(loadedAt).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})} · a cada 45 s</small>`}
+ <div class="phases">${[['all','Todos'],['booked','Agendados'],['done','Concluídos'],['blocked','Bloqueios']].map(([k,n])=>`<button type="button" data-act="phase" data-v="${k}" aria-pressed="${phase===k}">${n}</button>`).join('')}</div>
+ ${selected.map(v=>`<article class="visit ${v.status}"><div><b>${time(v.start)}</b><small>${time(v.end)}</small></div><div><b>${x(v.name||v.service)}</b><small>${x(v.staff)}${v.name?' · '+x(v.service):''}${v.status==='blocked'?'':' · '+price(v.price)}</small>${contact(v)}</div><span class="flag">${label(v)}</span>${commands(v)}</article>`).join('')||'<div class="emptyday">'+icon('calendar')+'<b>Nenhum horário nesta seleção</b><small>Escolha outra data ou ajuste os filtros.</small></div>'}</section></div></div>`
+}
+function showSample(day){
+ previewPanel=true
+ panel=samplePanel(day)
+ app.innerHTML=`<div class="shell"><nav>${brand}${link('/painel','Entrar','dark')}</nav>${dayView()}<p class="gap">Demonstração com dados fictícios. Nenhuma reserva real é alterada.</p></div>`
+}
+function agenda(){
+ const {day,report}=panel
+ const contact=v=>v.status==='booked'&&/^[1-9]\d{9,10}$/.test(v.phone)?`<a class="talk" href="https://wa.me/55${v.phone}?text=${encodeURIComponent('Olá, '+v.name+'! Aqui é da '+panel.d.name+'. Podemos confirmar seu horário de '+fmt(day)+' às '+time(v.start)+'?')}" target="_blank" rel="noopener noreferrer">${icon('chat')} ${v.phone}</a>`:''
+ const commands=v=>v.status==='done'?'':`<div class="actions">${v.status==='booked'?btn('done','Concluir','mint tiny',v.id):''}${btn('cancel',v.status==='blocked'?'Liberar':'Cancelar','light danger tiny',v.id)}</div>`
+ return dayView(contact,commands)+`
+ ${report?`<div class="info gap">Equipe inteira em ${fmt(day,{month:'long',year:'numeric'})} · ${report.total} serviços concluídos · <b>${price(report.revenue)}</b></div>`:''}
+ <div class="card gap"><div class="between"><h3>Link da sua barbearia</h3>${btn('tab',panel.waerror?'WhatsApp com erro':panel.verified?'WhatsApp verificado':panel.wa?'Verificar WhatsApp':'Configurar WhatsApp','light tiny','whatsapp')}</div>${shareBox()}</div>`
+}
+
 function serviceRow(s){
  return `<div class="line">${inp('Serviço','service',s.name,'required minlength="2" maxlength="48"')}${inp('Minutos','duration',s.duration,'type="number" required min="15" step="15" max="360"')}${inp('Valor (R$)','price',s.price/100,'type="number" required min="0" max="10000" step=".01"')}${btn('remove','Excluir','tiny danger')}</div>`
 }
@@ -201,15 +246,41 @@ function subscriptionCard(){
 function dashboard(){
  app.innerHTML=`<div class="shell"><nav>${brand}<div class="row"><span class="tag desktop">${plans[panel.d.plan]}</span>${btn('logout','Sair','tiny light')}</div></nav>
  <div class="tabs">${[['agenda','Agenda','calendar'],['settings','Barbearia','edit'],['whatsapp','WhatsApp','chat'],['plans','Planos','team']].map(([id,name,i])=>btn('tab',icon(i)+name,id===tab?'active':'',id)).join('')}</div>
- ${subscriptionCard()}
+ ${tab==='plans'||(panel.bill&&!panel.bill.active)?subscriptionCard():''}
  <div class="error"></div>${tab==='agenda'?agenda():tab==='settings'?settingsView():tab==='whatsapp'?whatsapp():`<h2>Assinatura mensal</h2><p>Para alterar seu plano, entre em contato com o suporte.</p>${cards(true)}`}</div>`
 }
 async function refresh(day=panel?.day){
+ if(previewPanel)return showSample(day||sampleDay())
+ followingToday=!day||day===sampleDay()
  const rev=++revision
  try{
  const result=await request('panel'+(day?'?day='+day:''))
- if(rev===revision){panel=result;dashboard()}
+ if(rev===revision){panel=result;loadedAt=Date.now();if(!panel.d.team.some(t=>t.id===filter))filter='';dashboard()}
  }catch(e){if(e.status===401)location.replace('/entrar');else throw e}
+}
+let checking=false
+async function pollAgenda(){
+ if(checking||previewPanel||!panel||tab!=='agenda'||document.hidden||modal.open||Date.now()-loadedAt<44000)return
+ const rev=revision,old=panel
+ checking=true
+ try{
+ const result=await request('panel'+(followingToday?'':'?day='+old.day))
+ if(rev!==revision||tab!=='agenda'||modal.open||document.hidden)return
+ loadedAt=Date.now()
+ const timeLabel=$('#syncState')
+ if(JSON.stringify(result)!==JSON.stringify(old)||old.day===sampleDay()){
+ if(document.activeElement?.matches('input,select,textarea'))return
+ const scroll=window.scrollY
+ panel=result
+ if(!panel.d.team.some(t=>t.id===filter))filter=''
+ dashboard()
+ window.scrollTo(0,scroll)
+ if(old.day===result.day&&result.visits.some(v=>v.status==='booked'&&!old.visits.some(o=>o.id===v.id)))notify('Nova reserva recebida.')
+ }else if(timeLabel)timeLabel.textContent='Atualizado às '+new Date(loadedAt).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})+' · a cada 45 s'
+ }catch(e){
+ if(e.status===401)return location.replace('/entrar')
+ if($('#syncState'))$('#syncState').textContent='Falha na atualização. Confira sua conexão e tente novamente.'
+ }finally{checking=false}
 }
 const ask=(title,action,v,body)=>pop(title,`<p>${body}</p><form class="stack" id="confirm" data-action="${action}" data-v="${x(v)}">${submit('Confirmar')}</form>`)
 document.addEventListener('click',async e=>{
@@ -240,7 +311,9 @@ document.addEventListener('click',async e=>{
  }
  step=2;break
  case 'time':book.start=+v;step=3;break
- case 'tab':tab=v;return dashboard()
+ case 'pickDay':return await refresh(v)
+ case 'phase':phase=v;return previewPanel?showSample(panel.day):dashboard()
+ case 'tab':tab=v;if(tab==='agenda')return await refresh(followingToday?null:panel.day);return dashboard()
  case 'addStaff':return $('#team').insertAdjacentHTML('beforeend',teamRow({id:crypto.randomUUID(),name:''}))
  case 'addService':return $('#services').insertAdjacentHTML('beforeend',serviceRow({name:'',duration:30,price:0}))
  case 'remove':return el.parentElement.remove()
@@ -274,7 +347,7 @@ document.addEventListener('change',async e=>{
  try{
  if(id==='date'&&value&&e.target.validity.valid){book.day=value;await booking()}
  if(id==='panelDay'&&value)await refresh(value)
- if(id==='filter'){filter=value;dashboard()}
+ if(id==='filter'){filter=value;previewPanel?showSample(panel.day):dashboard()}
  }catch(err){fail(err)}
 })
 
@@ -333,7 +406,8 @@ async function start(){
  const path=location.pathname.replace(/\.html$/,'').replace(/\/$/,'')
  if(path==='/simular')return simulate()
  if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
- if(path==='/painel'){if(location.hash==='#settings')tab='settings';return refresh()}
+ if(path==='/painel'&&new URLSearchParams(location.search).get('demo')==='1')return showSample()
+ if(path==='/painel'){window.setInterval?.(pollAgenda,45000);document.addEventListener('visibilitychange',pollAgenda);if(location.hash==='#settings')tab='settings';return refresh()}
  if(path==='/cancelar'&&!/^#[0-9a-f]{64}$/.test(location.hash))return entry('<h2>Link incompleto</h2><p>Abra o link privado inteiro que você recebeu ao confirmar a reserva.</p>')
  if(path==='/cancelar')return entry(`<h2>Cancelar reserva?</h2><p>O horário voltará a ficar disponível para outras pessoas.</p><form id="cancelSelf">${submit('Confirmar cancelamento')}</form>`)
  if(path.startsWith('/a/')||path==='/exemplo'){
