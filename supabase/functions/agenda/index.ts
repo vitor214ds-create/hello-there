@@ -46,6 +46,14 @@ Deno.serve(async req=>{
  const url=new URL(req.url)
  const api=new Request((hook?url.origin:origin)+'/api'+path+url.search,{method:req.method,headers:h,body:req.body})
  const env={DB,GOOGLE_CLIENT_ID,verifyGoogle,PUBLIC_URL:Deno.env.get('PUBLIC_URL')||'https://zbarberplus.lovable.app',WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE'),CAKTO_TRIAL_VERIFIED:Deno.env.get('CAKTO_TRIAL_VERIFIED')}
+ // Resolve only on the dedicated server. Never send secrets to the client.
+ if(!env.WA_KEY&&Deno.env.get('SUPABASE_URL')==='https://sxawxvopezkaohlgjbon.supabase.co'&&
+ (path==='/panel'||path.startsWith('/whatsapp')||path.startsWith('/hook/'))){
+ try{
+ const [record]=await sql.unsafe("SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='zb_wa_key_v1' LIMIT 1",[])
+ env.WA_KEY=record?.decrypted_secret
+ }catch{console.error('Cofre de integração indisponível')}
+ }
  // One cleanup per UTC day across isolates, retried on failure.
  if(!hook&&typeof EdgeRuntime!=='undefined'){
  const now=Date.now(),key='cleanup-'+Math.floor(now/86400000)
