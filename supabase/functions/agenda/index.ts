@@ -1,7 +1,16 @@
 // @ts-nocheck
+import {createRemoteJWKSet,jwtVerify} from 'npm:jose@6'
 import postgres from "npm:postgres@3.4.7"
 import worker,{cleanup} from "./worker.js"
 
+const GOOGLE_CLIENT_ID=Deno.env.get('GOOGLE_CLIENT_ID')
+let keys
+async function verifyGoogle(token){
+ keys??=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
+ const verified=await jwtVerify(token,keys,{issuer:['https://accounts.google.com','accounts.google.com'],
+ audience:GOOGLE_CLIENT_ID,algorithms:['RS256'],requiredClaims:['exp','iat','sub','email','email_verified'],maxTokenAge:'60m'})
+ return verified.payload
+}
 const sql=postgres(Deno.env.get('SUPABASE_DB_URL'),{prepare:false,max:2,idle_timeout:8,connect_timeout:8})
 const DB={prepare(query){return {bind(...args){
  let n=0
@@ -14,7 +23,7 @@ const DB={prepare(query){return {bind(...args){
  try{
  const rows=await sql.unsafe(q,args)
  return rows.map(r=>{
- for(const k of ['count','total','revenue','start','end','version','verified','lastsend','plan','valid_until','paid_at'])if(r[k]!=null)r[k]=Number(r[k])
+ for(const k of ['count','total','revenue','start','end','version','verified','lastsend','plan','valid_until','paid_at','expires'])if(r[k]!=null)r[k]=Number(r[k])
  return r
  })
  }catch(err){if(err.code==='23P01')throw Error('SLOT_BUSY');throw err}
@@ -35,7 +44,7 @@ Deno.serve(async req=>{
  h.set('CF-Connecting-IP',req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||'unknown')
  const url=new URL(req.url)
  const api=new Request((hook?url.origin:origin)+'/api'+path+url.search,{method:req.method,headers:h,body:req.body})
- const env={DB,PUBLIC_URL:Deno.env.get('PUBLIC_URL')||'https://zbarberplus.lovable.app',WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE'),CAKTO_TRIAL_VERIFIED:Deno.env.get('CAKTO_TRIAL_VERIFIED')}
+ const env={DB,GOOGLE_CLIENT_ID,verifyGoogle,PUBLIC_URL:Deno.env.get('PUBLIC_URL')||'https://zbarberplus.lovable.app',WA_KEY:Deno.env.get('WA_KEY'),CAKTO_SECRET:Deno.env.get('CAKTO_SECRET'),CAKTO_LIVE:Deno.env.get('CAKTO_LIVE'),CAKTO_TRIAL_VERIFIED:Deno.env.get('CAKTO_TRIAL_VERIFIED')}
  // One cleanup per UTC day across isolates, retried on failure.
  if(!hook&&typeof EdgeRuntime!=='undefined'){
  const now=Date.now(),key='cleanup-'+Math.floor(now/86400000)

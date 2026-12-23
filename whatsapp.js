@@ -11,16 +11,26 @@ async function vault(env,slug,data){
  if(seal)return pack(iv)+'.'+pack(await crypto.subtle.encrypt(opts,key,bytes(JSON.stringify(data))))
  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(opts,key,unpack(data.split('.')[1]))))
 }
+async function verifyNumber(env,phoneId,token){
+ let r
+ try{r=await fetch(graph(env,phoneId)+'?fields=id,display_phone_number',{signal:AbortSignal.timeout(7000),headers:{Authorization:'Bearer '+token}})}catch{check(false,'A Meta não respondeu. Tente novamente.',503)}
+ const info=await r.json().catch(()=>null)
+ check(info&&r.status!==429&&r.status<500,'A Meta está indisponível. Tente novamente em instantes.',503)
+ check(r.ok&&info.id===phoneId&&info.display_phone_number,'A Meta recusou o número ou token. Confira as permissões.')
+}
+export async function verifyConnection(env,shop){
+ check(shop.wa&&env.WA_KEY,'Conecte um número primeiro.',409)
+ const {phoneId,token}=await vault(env,shop.slug,shop.wa)
+ await verifyNumber(env,phoneId,token)
+ return {verified:!!shop.verified}
+}
 export async function connect(env,shop,b){
  let config=null,verify
  if(!b.disconnect){
  check(/^https:\/\/[\w.-]+$/.test(env.PUBLIC_URL)&&env.WA_KEY,'Configure a URL pública e a chave do servidor.',503)
  const {phoneId,token,secret}=b
  check(typeof phoneId==='string'&&/^\d{6,30}$/.test(phoneId)&&typeof token==='string'&&token.length>=20&&token.length<3000&&typeof secret==='string'&&secret.length>=16&&secret.length<=128,'Credenciais incompletas.')
- let r
- try{r=await fetch(graph(env,phoneId)+'?fields=id,display_phone_number',{signal:AbortSignal.timeout(7000),headers:{Authorization:'Bearer '+token}})}catch{check(false,'A Meta não respondeu. Tente novamente.',503)}
- const info=await r.json()
- check(r.ok&&info.id===phoneId&&info.display_phone_number,'A Meta recusou o número ou token. Confira as permissões.')
+ await verifyNumber(env,phoneId,token)
  verify=crypto.randomUUID()
  config=await vault(env,shop.slug,{phoneId,token,secret,verify})
  }

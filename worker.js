@@ -1,5 +1,5 @@
 import {billing,receive,checkoutReady,checkoutUrl} from './billing.js'
-import {connect,webhook} from './whatsapp.js'
+import {connect,webhook,verifyConnection} from './whatsapp.js'
 const encode=s=>new TextEncoder().encode(s)
 export const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',encode(s)))].map(n=>n.toString(16).padStart(2,'0')).join('')
 const nonce=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
@@ -42,7 +42,8 @@ async function limit(req,env,kind,max){
 async function api(req,env,u){
  const path=u.pathname.slice(5),get=req.method==='GET',q=k=>u.searchParams.get(k)
  check(get||req.method==='POST','Método inválido.',405)
- if(get&&path==='enrollment')return json({flow:'intent-v1',available:env.LOCAL_TEST==='1'||checkoutReady(env)})
+ const google=env.GOOGLE_CLIENT_ID&&typeof env.verifyGoogle==='function'
+ if(get&&path==='enrollment')return json({flow:'google-v1',googleClientId:google?env.GOOGLE_CLIENT_ID:null,available:env.LOCAL_TEST==='1'||!!(google&&checkoutReady(env))})
  if(path==='cakto')return receive(req,env)
  if(path.startsWith('hook/'))return webhook(req,env,u,path.slice(5))
  let b={}
@@ -58,6 +59,44 @@ async function api(req,env,u){
  const session=await hash(cookie||'')
  const setCookie=(v,sec)=>({'Set-Cookie':'zb='+v+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+sec+(u.protocol==='https:'?'; Secure':'')})
  const db=(s,...args)=>sql(env,s,...args)
+ const identity=async()=>{
+ check(google,'O login Google ainda não está disponível.',503)
+ check(typeof b.credential==='string'&&b.credential.length>0&&b.credential.length<8192,'Entre novamente com o Google.',401)
+ let person
+ try{person=await env.verifyGoogle(b.credential)}catch(e){
+ check(e.code?.startsWith('ERR_JWT_')||e.code?.startsWith('ERR_JWS_')||e.code==='ERR_JWKS_NO_MATCHING_KEY','Não foi possível consultar o Google. Tente novamente.',503)
+ check(false,'Entre novamente com o Google.',401)
+ }
+ check(person?.email_verified===true&&typeof person.sub==='string'&&person.sub.length>0&&typeof person.email==='string','Use uma conta Google verificada.',401)
+ // Separate namespace from legacy hex credentials. Never link by a typed email.
+ return {owner:'google:'+await hash(person.sub),email:person.email}
+ }
+ const issue=async(slug,key)=>{
+ const token=nonce()
+ await db('INSERT INTO sessions VALUES(?,?,?)',await hash(token),slug,Date.now()+604800000).run()
+ return json({slug,key},setCookie(token,604800))
+ }
+ if(!get&&['google','migrate'].includes(path)){
+ await limit(req,env,path,path==='google'?120:5)
+ const {owner,email}=await identity()
+ if(path==='migrate'){
+ const old=await hash(str(b.key,64,64))
+ const migrated=await db(`UPDATE shops SET keyhash=? WHERE keyhash=?
+ AND NOT EXISTS(SELECT 1 FROM shops WHERE keyhash=?)
+ AND NOT EXISTS(SELECT 1 FROM intents WHERE keyhash=?)
+ RETURNING slug`,owner,old,owner,owner).first()
+ check(migrated,'Não foi possível vincular. Confira a conta e o acesso anterior.',409)
+ await db('DELETE FROM sessions WHERE shop=?',migrated.slug).run()
+ return issue(migrated.slug)
+ }
+ // A single consistent snapshot prevents a false new signup during webhook processing.
+ const found=await db(`SELECT slug,NULL AS callback,NULL AS plan,NULL AS expires FROM shops WHERE keyhash=?
+ UNION ALL SELECT slug,callback,plan,expires FROM intents WHERE keyhash=? LIMIT 1`,owner,owner).first()
+ if(found&&!found.callback)return issue(found.slug)
+ if(found)return json({state:found.expires>Date.now()?'pending':'expired',email,plan:found.plan,
+ url:checkoutReady(env)&&found.expires>Date.now()?checkoutUrl(found.plan,found.callback):null})
+ return json({state:'new',email,available:!!checkoutReady(env)})
+ }
  if(!get&&['register','login'].includes(path)){
  await limit(req,env,path,path==='register'?5:30)
  let key,slug
@@ -71,14 +110,15 @@ async function api(req,env,u){
  services:[{name:'Corte',duration:45,price:4500},{name:'Barba',duration:30,price:3000},{name:'Corte + barba',duration:60,price:6500}]})
  if(env.LOCAL_TEST!=='1'){
  // Only a signed provider event may convert this short-lived reservation into an account.
+ const {owner}=await identity()
  const callback=crypto.randomUUID(),now=Date.now()
  await db('DELETE FROM intents WHERE expires<=?',now).run()
  const intent=await db(`INSERT INTO intents(slug,callback,keyhash,settings,plan,expires)
- SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM shops WHERE slug=?)
+ SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM shops WHERE slug=? OR keyhash=?)
  AND (SELECT count(*) FROM shops)+(SELECT count(*) FROM intents)<100
- ON CONFLICT(slug) DO NOTHING RETURNING slug`,slug,callback,await hash(key),JSON.stringify(data),data.plan,now+86400000,slug).first()
- check(intent,'Link reservado ou capacidade atingida. Se já iniciou a autorização, use a chave salva.',409)
- return json({key,url:checkoutUrl(data.plan,callback)})
+ ON CONFLICT DO NOTHING RETURNING slug`,slug,callback,owner,JSON.stringify(data),data.plan,now+86400000,slug,owner).first()
+ check(intent,'Conta ou link em uso, ou capacidade atingida. Entre com o Google para verificar a assinatura existente.',409)
+ return json({state:'pending',plan:data.plan,url:checkoutUrl(data.plan,callback)})
  }
  const r=await db('INSERT INTO shops(slug,keyhash,settings) SELECT ?,?,? WHERE (SELECT count(*) FROM shops)<100 ON CONFLICT(slug) DO NOTHING RETURNING slug',slug,await hash(key),JSON.stringify(data)).first()
  check(r,'Link em uso ou limite de 100 barbearias atingido.',409)
@@ -86,9 +126,7 @@ async function api(req,env,u){
  const row=await db('SELECT slug FROM shops WHERE keyhash=?',await hash(str(b.key,64,64))).first()
  check(row,'Chave incorreta.',401);slug=row.slug
  }
- const token=nonce()
- await db('INSERT INTO sessions VALUES(?,?,?)',await hash(token),slug,Date.now()+604800000).run()
- return json({slug,key},setCookie(token,604800))
+ return issue(slug,key)
  }
  if(path==='logout'&&!get){
  await db('DELETE FROM sessions WHERE hash=?',session).run()
@@ -105,7 +143,7 @@ async function api(req,env,u){
  const pub=['shop','slots','book'].includes(path)
  const shop=pub?await db('SELECT slug,settings,version FROM shops WHERE slug=?',str(get?q('shop'):b.shop,36)).first():
  await db('SELECT shops.* FROM shops JOIN sessions ON sessions.shop=shops.slug WHERE sessions.hash=? AND sessions.expires>?',session,Date.now()).first()
- check(shop,pub?'Barbearia não encontrada.':'Entre com a chave da barbearia.',pub?404:401)
+ check(shop,pub?'Barbearia não encontrada.':'Entre na sua conta.',pub?404:401)
  const {slug,version}=shop,d=JSON.parse(shop.settings)
  const bill=env.LOCAL_TEST==='1'?null:await billing(env,slug,d.plan)
  if(bill&&!bill.active){
@@ -117,7 +155,7 @@ async function api(req,env,u){
  const day=q('day')||date();check(dayOK(day),'Data inválida.')
  const visits=(await db("SELECT id,day,start,end,barber,staff,service,price,name,phone,status FROM visits WHERE shop=? AND day=? AND status!='cancelled' ORDER BY start",slug,day).all()).results
  const report=d.plan===2?await db("SELECT count(*) AS total,coalesce(sum(price),0) AS revenue FROM visits WHERE shop=? AND day>=? AND day<? AND status='done'",slug,day.slice(0,7)+'-01',day.slice(0,7)+'-32').first():null
- return json({publicUrl:env.PUBLIC_URL||null,bill,d,day,today:date(),slug,version,visits,report,wa:!!shop.wa,verified:!!shop.verified,lastsend:shop.lastsend,waerror:shop.waerror,cloud:!!(env.WA_KEY&&env.PUBLIC_URL)})
+ return json({publicUrl:env.PUBLIC_URL||null,bill,d,day,today:date(),slug,version,visits,report,waCheck:true,wa:!!shop.wa,verified:!!shop.verified,lastsend:shop.lastsend,waerror:shop.waerror,cloud:!!(env.WA_KEY&&env.PUBLIC_URL)})
  }
  if(path==='settings'&&!get){
  check(Number.isInteger(b.version),'Versão inválida.')
@@ -130,6 +168,7 @@ async function api(req,env,u){
  const row=await db('UPDATE shops SET settings=?,version=version+1 WHERE slug=? AND version=? RETURNING version',JSON.stringify(next),slug,b.version).first()
  check(row,'Configuração alterada em outra aba. Atualize.',409);return json(row)
  }
+ if(path==='whatsapp-check'&&!get){await limit(req,env,path,8);return json(await verifyConnection(env,shop))}
  if(path==='whatsapp'&&!get){check(!bill||bill.active||b.disconnect,'Assinatura inativa.',403);await limit(req,env,path,12);return json(await connect(env,shop,b))}
  if(path==='status'&&!get){
  check(['cancelled','done'].includes(b.status),'Ação inválida.')

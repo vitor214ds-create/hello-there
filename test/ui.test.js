@@ -157,3 +157,18 @@ test('A recomendação considera simultaneamente equipe e número de serviços',
  for(const [n,level,plan] of [[1,0,'Solo'],[1,1,'Equipe'],[4,0,'Equipe'],[1,2,'Gestão'],[5,0,'Gestão']])
  assert.ok(vm.runInContext('recommend('+n+','+level+')',ctx).includes(plan))
 })
+
+test('Conta paga ou em teste autorizado nunca exibe checkout, mesmo com link residual',()=>{
+ const {ctx}=render(src,'/')
+ for(const state of ['trial','active','cancelled']){
+ const card=vm.runInContext("panel={d:{plan:0},bill:{active:true,state:'"+state+"',linked:true,validUntil:Date.now()+3600000,url:'https://pay.cakto.com.br/test'}};subscriptionCard()",ctx)
+ assert.doesNotMatch(card,/pay\.cakto|Finalizar cadastro|incompleto|Autorizar cartão/)
+ if(state==='active')assert.match(card,/Pagamento confirmado/)
+ }
+})
+test('Falha de consulta impede segunda tentativa de compra e mantém mensagem neutra',async()=>{
+ const {ctx,elements}=render(src,'/')
+ await vm.runInContext("request=async()=>{throw Error('rede')};checkPayment()",ctx)
+ assert.equal(elements['#resume'].hidden,true)
+ assert.match(elements['#progress'].textContent,/sem refazer o pagamento/)
+})

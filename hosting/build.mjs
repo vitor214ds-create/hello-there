@@ -13,7 +13,7 @@ const between=(a,b)=>{
 const script=[
  between('const $=','function cards('),
  between('let timer,','const cloudBase='),
- between('function entry(','function auth('),
+ between('function entry(','let googleCredential='),
  between('function pop(','function privacy('),
  between('const example=','const url=').replace("link('/criar','Criar minha agenda'","link('/painel','Ver painel de teste'"),
  between("document.addEventListener('input',","if(e.target.name==='name'")+'})',

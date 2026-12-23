@@ -14,7 +14,7 @@ function setup(t){
  assert.equal(r.status,status,path+' '+(result.error||r.status))
  return {...result,cookie:r.headers.get('set-cookie')?.split(';')[0]}
  }
- const register=(slug='loja',plan=0,status)=>call('register',{slug,plan,recurring:'yes',name:'Loja Central',owner:'João'},'',status)
+ const register=(slug='loja',plan=0,status)=>call('register',{slug,plan,recurring:'yes',credential:'user1',name:'Loja Central',owner:'João'},'',status)
  return {env,call,register}
 }
 const monday=new Date(Date.now()+7*86400000)
@@ -89,9 +89,17 @@ test('WhatsApp simulado, assinatura, link, deduplicação e desconexão',async t
  })
  const {verify}=await call('whatsapp',{phoneId,secret,token},cookie)
  assert.ok(!env.DB.prepare('SELECT wa FROM shops').bind().first().wa.includes(token))
+ const other=await register('outra')
+ await call('whatsapp-check',{},other.cookie,409)
+ await call('whatsapp-check',{},'',401)
+ assert.equal((await call('whatsapp-check',{},cookie)).verified,false)
  const endpoint=base+'/api/hook/loja'
  const challenge=await worker.fetch(new Request(endpoint+'?hub.mode=subscribe&hub.verify_token='+verify+'&hub.challenge=123'),env)
  assert.equal(await challenge.text(),'123')
+ const diag=await call('whatsapp-check',{},cookie)
+ assert.equal(diag.verified,true)
+ assert.equal(sent.length,0)
+ assert.equal(diag.token,undefined)
  async function send(id,from='5511999999999',body='Olá',key=secret){
  const msg={from,id,timestamp:Math.floor(Date.now()/1000),type:'text',text:{body}}
  const raw=JSON.stringify({entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:phoneId},messages:[msg]}}]}]})
@@ -200,6 +208,8 @@ for(const method of ['credit_card','pix_auto'])for(const [plan,price] of [29.90,
  const cloud=(await import('../supabase/functions/agenda/worker.js')).default
  const {env,register,call}=setup(t)
  delete env.LOCAL_TEST
+ env.GOOGLE_CLIENT_ID='test'
+ env.verifyGoogle=async sub=>({sub,email:sub+'@example.com',email_verified:true})
  env.CAKTO_SECRET=randomBytes(32).toString('hex')
  env.CAKTO_LIVE='true'
  assert.equal((await call('enrollment')).available,false)
@@ -212,7 +222,9 @@ for(const method of ['credit_card','pix_auto'])for(const [plan,price] of [29.90,
  const count=table=>env.DB.prepare('SELECT count(*) AS n FROM '+table).bind().first().n
  assert.equal(count('shops'),0)
  assert.equal(count('sessions'),0)
- await call('login',{key:draft.key},'',401)
+ assert.equal(draft.key,undefined)
+ assert.equal((await call('google',{credential:'user1'})).state,'pending')
+ assert.equal((await call('google',{credential:'user2'})).state,'new')
  await register('loja',plan,409)
  const link=new URL(draft.url)
  assert.equal(link.hostname,'pay.cakto.com.br')
@@ -236,7 +248,9 @@ for(const method of ['credit_card','pix_auto'])for(const [plan,price] of [29.90,
  assert.equal(await send(),200)
  assert.equal(count('shops'),1)
  assert.equal(count('intents'),0)
- const {cookie}=await call('login',{key:draft.key})
+ const {cookie}=await call('google',{credential:'user1'})
+ assert.equal((await call('google',{credential:'user2',slug:'loja'})).cookie,undefined)
+ await register('segunda',plan,409)
  const panel=async()=>(await call('panel',undefined,cookie)).bill
  assert.equal((await panel()).validUntil,end)
  assert.equal((await panel()).url,null)
@@ -263,4 +277,39 @@ for(const method of ['credit_card','pix_auto'])for(const [plan,price] of [29.90,
  await send(paid,'chargeback')
  await send(paid,'subscription_renewed')
  assert.equal((await panel()).active,false)
+})
+
+test('Google vincula apenas com prova de posse e separa duas agendas mesmo com e-mails iguais',async t=>{
+ const {env,register,call}=setup(t)
+ const first=await register('primeira'),second=await register('segunda')
+ env.GOOGLE_CLIENT_ID='example'
+ env.verifyGoogle=async sub=>({sub,email:'same@example.org',email_verified:sub!=='unknown'})
+ await call('google',{credential:'unknown'},'',401)
+ await call('google',{email:'same@example.org'},'',401)
+ await call('migrate',{credential:'one',key:'0'.repeat(64)},'',409)
+ await call('migrate',{credential:'one',key:first.key})
+ await call('migrate',{credential:'one',key:second.key},'',409)
+ await call('migrate',{credential:'two',key:second.key})
+ await call('panel',undefined,first.cookie,401)
+ await call('login',{key:first.key},'',401)
+ for(const [credential,slug] of [['one','primeira'],['two','segunda']]){
+ const r=await call('google',{credential,slug:'outra'})
+ assert.equal(r.slug,slug)
+ assert.equal((await call('panel?shop=outra',undefined,r.cookie)).slug,slug)
+ await call('logout',{},r.cookie)
+ await call('panel',undefined,r.cookie,401)
+ }
+})
+test('Sem Google confirmado não há cadastro, mesmo com cobrança habilitada',async t=>{
+ const {env,register,call}=setup(t)
+ delete env.LOCAL_TEST
+ Object.assign(env,{CAKTO_SECRET:'X'.repeat(32),CAKTO_LIVE:'true',CAKTO_TRIAL_VERIFIED:'true'})
+ assert.equal((await call('enrollment')).available,false)
+ await register('loja',0,503)
+ env.GOOGLE_CLIENT_ID='example'
+ env.verifyGoogle=async()=>{throw Error('offline')}
+ await register('loja',0,503)
+ env.verifyGoogle=async()=>({email_verified:false,sub:'123',email:'test@example.com'})
+ await register('loja',0,401)
+ assert.equal(env.DB.prepare('SELECT count(*) AS n FROM intents').bind().first().n,0)
 })

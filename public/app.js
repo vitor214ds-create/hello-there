@@ -75,45 +75,96 @@ function home(){
  ['Meu cliente precisa criar uma conta?','Não. Ele confirma o nome e o celular e recebe na tela um link privado para cancelar antes da hora marcada. O serviço é pago na barbearia.'],
  ['Quando começa a cobrança?','O teste de 7 dias depende da confirmação do cartão ou do Pix Automático pela Cakto. Quando a contratação estiver disponível, confira se a tela indica zero a pagar hoje e a data da primeira cobrança. Se o valor aparecer para pagamento imediato, não prossiga. Após 7 dias, a Cakto tenta a primeira cobrança e repete o pagamento a cada 30 dias até o cancelamento. Sem confirmação de pagamento, a agenda fica suspensa.'],
  ['Como cancelo a assinatura?','Abra Planos no painel e selecione Gerenciar ou cancelar. Use o e-mail da compra no portal da Cakto. Para evitar a primeira cobrança, cancele antes de terminar o teste.'],
- ['Como entro de outro aparelho?','Toque em Entrar e use a chave privada que guardou na ativação. O link /a/ da barbearia é público e serve para os clientes reservarem. Nunca compartilhe sua chave.'],
- ['Como configurar uma nova barbearia?','Escolha o plano, informe o nome e o endereço da agenda e guarde sua chave. Autorize o cartão ou o Pix Automático na Cakto. Ao receber a confirmação, o sistema cria a conta. Volte à aba de cadastro para entrar e ajustar serviços, horários e equipe.'],
+ ['Como entro de outro aparelho?','Use a mesma conta em todos os aparelhos. Durante a transição para o Google, barbearias antigas podem usar o acesso anterior. O link /a/ da barbearia é público e serve para os clientes reservarem.'],
+ ['Como configurar uma nova barbearia?','Quando as ativações estiverem abertas, escolha o plano, entre com o Google e informe o nome e o endereço da agenda. Autorize o cartão ou o Pix Automático na Cakto. Ao receber a confirmação, o sistema cria a conta. Volte à aba de cadastro para entrar e ajustar serviços, horários e equipe.'],
  ['O que acontece se a cobrança falhar?','Ao terminar o período autorizado, o acesso e as novas reservas ficam suspensos até a confirmação do pagamento. Entre no painel para consultar a assinatura.']
   ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
  <div class="finalcall between"><h2>Ficou com alguma dúvida?</h2>${link('https://ig.me/m/zbarberplus','Falar pelo Instagram '+icon('arrow'),'dark')}</div></section>
  <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer></div>`
  if(cloudBase)request('enrollment').then(state=>{
  const box=$('#availability')
- if(box)box.textContent=state.available&&state.flow==='intent-v1'?'Novas assinaturas disponíveis. Guarde a chave e conclua a autorização na Cakto.':'Novas ativações pausadas até a confirmação da data da primeira cobrança. Quem já tem uma chave pode acessar o painel.'
+ if(box)box.textContent=state.available&&state.flow==='google-v1'&&state.googleClientId?'Novas assinaturas disponíveis. Entre com o Google e conclua a autorização na Cakto.':'Novas ativações pausadas até a confirmação da data da primeira cobrança. Clientes atuais podem acessar o painel.'
  }).catch(()=>{if($('#availability'))$('#availability').textContent='Não foi possível consultar novas ativações. Tente novamente em alguns minutos.'})
  if(['#planos','#como','#duvidas'].includes(location.hash))$(location.hash)?.scrollIntoView()
 }
 
 function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','Início','light')}</nav><section class="entry stack">${html}</section></div>`}
+let googleCredential='',signedEmail='',pendingTimer,checkingPayment=false
+const oldAccess=()=>`<details><summary>Já usava a versão anterior?</summary><form id="login" class="stack gap">${inp('Chave anterior','key','','type="password" required autocomplete="current-password"')}${submit('Entrar com acesso anterior')}</form></details>`
+const migrateAccess=()=>`<details><summary>Vincular uma barbearia antiga</summary><form id="migrate" class="stack gap"><p>Confirme a chave antiga uma única vez. A agenda e a assinatura ficarão vinculadas a ${x(signedEmail)}. A chave e as sessões antigas deixarão de funcionar.</p>${inp('Chave anterior','key','','type="password" required autocomplete="current-password"')}${submit('Vincular ao meu Google')}</form></details>`
+async function googleEntry(config,create){
+ const i=Number(new URLSearchParams(location.search).get('plano')||0)
+ const available=config.flow==='google-v1'&&config.googleClientId
+ entry(`<span class="tag">${create?x(plans[i]||plans[0])+' · '+price(fees[i]||fees[0])+'/mês':'Área do barbeiro'}</span>
+ <h2>${create?'Crie sua agenda':'Acessar painel'}</h2>
+ ${available?'<p>Use a mesma conta Google em todos os aparelhos. Vamos consultar sua assinatura antes de oferecer um novo cadastro.</p><div id="googleButton"></div>':'<p>O login Google está em configuração. Se você já usa a agenda, mantenha seu acesso anterior por enquanto.</p>'}
+ <div role="alert" class="error"></div>
+ ${create&&(!available||!config.available)?'<strong>Novas ativações pausadas</strong><p>A primeira cobrança após os sete dias ainda está em validação. Nenhum pagamento foi solicitado.</p>':''}
+ ${oldAccess()}${link('https://ig.me/m/zbarberplus','Preciso de ajuda','light')}`)
+ if(!available)return
+ const script=document.createElement('script')
+ script.src='https://accounts.google.com/gsi/client'
+ script.referrerPolicy='strict-origin-when-cross-origin'
+ script.onerror=()=>fail(Error('Não foi possível carregar o Google. Atualize a página.'))
+ script.onload=()=>{
+ const id=window.google.accounts.id
+ id.initialize({client_id:config.googleClientId,auto_select:false,callback:async result=>{
+ sessionStorage.removeItem('zb')
+ googleCredential=result.credential
+ try{await identify()}catch(e){fail(e)}
+ }})
+ id.renderButton($('#googleButton'),{type:'standard',theme:'outline',size:'large',text:'continue_with',locale:'pt-BR'})
+ }
+ document.head.appendChild(script)
+}
+async function identify(){
+ const result=await request('google',{credential:googleCredential})
+ if(result.slug)return location.replace('/painel')
+ if(!['pending','expired','new'].includes(result.state))throw Error('Não foi possível confirmar sua assinatura. Tente novamente sem refazer o pagamento.')
+ signedEmail=result.email
+ if(result.state==='pending')return waitingForPayment(result)
+ if(result.state==='new'&&result.available)return auth(true)
+ entry(`<h2>${result.state==='expired'?'Reserva expirada':'Conta Google verificada'}</h2><p>${x(signedEmail)}</p><p>Nenhuma assinatura localizada nesta conta. Se já autorizou, confira o Gmail usado na inscrição ou consulte o suporte antes de tentar novamente.</p>${result.state==='new'?'<p>Novas ativações temporariamente pausadas.</p>':''}${migrateAccess()}${link('/entrar','Trocar de conta')}${link('https://ig.me/m/zbarberplus','Falar com a equipe','light')}`)
+}
+function waitingForPayment(r){
+ clearInterval(pendingTimer)
+ const safe=r.url?.startsWith('https://pay.cakto.com.br/')
+ entry(`<span class="tag">${x(plans[r.plan])}</span><h2 id="paymentTitle">Cadastro pendente</h2><p>${x(signedEmail)}</p>
+ <p role="status" id="progress">Ainda não recebemos a confirmação. Se já autorizou, aguarde nesta tela. Não pague novamente.</p>
+ <div class="error" role="alert"></div>${btn('checkPayment','Verificar autorização','dark')}
+ ${safe?'<details id="resume"><summary>Ainda não autorizei a assinatura</summary><p>Para concluir o cadastro, autorize o cartão ou Pix Automático. Confira se há zero a pagar hoje e sete dias grátis. Se houver cobrança imediata, não prossiga.</p><a class="btn dark" id="checkout" target="_blank" rel="noopener noreferrer" href="'+x(r.url)+'">Finalizar cadastro na Cakto</a></details>':'<p>Novas autorizações pausadas.</p>'}
+ ${link('/entrar','Trocar de conta','light')}${link('https://ig.me/m/zbarberplus','Preciso de ajuda','light')}`)
+ if(safe)$('#checkout').addEventListener('click',()=>{$('#resume').open=false;$('#paymentTitle').textContent='Aguardando confirmação'})
+ let ticks=0
+ pendingTimer=setInterval(()=>{if(++ticks>=40)clearInterval(pendingTimer);if(!document.hidden)checkPayment()},12000)
+ window.addEventListener('focus',checkPayment)
+}
+async function checkPayment(){
+ if(checkingPayment||!$('#progress'))return
+ checkingPayment=true
+ try{
+ const result=await request('google',{credential:googleCredential})
+ if(result.slug){clearInterval(pendingTimer);return location.replace('/painel')}
+ if(result.state!=='pending'||!result.url){if($('#resume'))$('#resume').hidden=true}
+ $('#progress').textContent='Confirmação ainda não localizada. Se já autorizou, não repita o pagamento. Consulte a equipe se a espera continuar.'
+ }catch(e){
+ if($('#resume'))$('#resume').hidden=true
+ $('#progress').textContent=e.status===401?'Entre novamente com sua conta Google.':'Não conseguimos consultar a assinatura. Tente verificar novamente, sem refazer o pagamento.'
+ }finally{checkingPayment=false}
+}
+
 function auth(create){
  const selected=Number(new URLSearchParams(location.search).get('plano')||0)
- entry(create?`<h2>Crie sua agenda</h2><p>Reserve o link por 24 horas e guarde a chave. Sua conta só será criada após a confirmação. Depois, autorize a assinatura na Cakto com cartão ou Pix Automático. O acesso só começa quando a Cakto confirmar a autorização.</p>
- <form id="register" class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
+ entry(create?`<h2>Crie sua agenda</h2><p>Reserve o link por 24 horas e autorize a assinatura na Cakto com cartão ou Pix Automático. O acesso só começa quando a Cakto confirmar a autorização.</p>
+ ${signedEmail?'<strong>'+x(signedEmail)+'</strong>'+migrateAccess():''}
+ <form id="register"  class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
  <label>Plano mensal<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · ${price(fees[i])}/mês</option>`).join('')}</select></label>
  <small id="signupCost">${checkoutSummary(plans[selected]?selected:0)} A renovação é a cada 30 dias. Reservar o link não contrata uma assinatura.</small>
  <label class="tick"><input type="checkbox" required name="recurring" value="yes">Entendi que, após 7 dias de teste, o plano será cobrado automaticamente a cada 30 dias. Posso cancelar antes do fim do teste para evitar a primeira cobrança.</label>
- ${submit('Continuar para a ativação')}</form>${link('/entrar','Já tenho uma chave','light')}`:
+ ${submit('Continuar para a ativação')}</form>${link('/entrar','Trocar de conta','light')}`:
  `<h2>Acessar painel</h2><p>Cole a chave privada de 64 caracteres que você guardou. Se acabou de autorizar a assinatura, aguarde a confirmação da Cakto e tente entrar novamente.</p><form id="login" class="stack">${inp('Chave da barbearia','key','','type="password" required autocomplete="current-password" autocapitalize="none" spellcheck="false"')}${submit('Entrar')}</form>${link('/criar','Criar uma barbearia','light')}`)
 }
-function keyPage(key,url){
- if(url){
- if(!url.startsWith('https://pay.cakto.com.br/'))throw Error('Endereço de autorização inválido.')
- entry(`<h2>Guarde sua chave</h2><p>Seu link está reservado por 24 horas. Salve a chave em um gerenciador de senhas. Não há recuperação automática. Ela só funciona depois da autorização.</p><code class="info">${x(key)}</code>${btn('copy','Copiar chave','light',key)}<p>Autorize uma vez na Cakto. Confira se há zero a pagar hoje e sete dias gratuitos. Se houver cobrança imediata, não prossiga.</p><a class="btn dark" id="checkout" target="_blank" rel="noopener noreferrer" href="${x(url)}">Autorizar cartão ou Pix Automático</a><p id="progress" role="status">Volte a esta aba para abrir o painel depois de autorizar.</p><form id="login" class="stack"><input type="hidden" name="key" value="${x(key)}">${submit('Já autorizei, entrar')}</form>`)
- let waiting=false,busy=false
- $('#checkout').addEventListener('click',()=>{waiting=true})
- window.addEventListener('focus',async()=>{
- if(!waiting||busy||!$('#progress'))return
- busy=true
- try{await request('login',{key});location.replace('/painel#settings')}
- catch(e){$('#progress').textContent=e.status===401?'A confirmação ainda não chegou. Aguarde um minuto e toque em Já autorizei, entrar. Não refaça o pagamento.':e.message}
- finally{busy=false}
- })
- return
- }
+function keyPage(key){
  entry(`<h2>Pré-cadastro iniciado</h2><p>Guarde esta chave no seu gerenciador de senhas. Ela só aparece agora e dá acesso aos dados de clientes. Não envie pelo WhatsApp.</p><code class="info">${key}</code>${btn('copy','Copiar chave '+icon('copy'),'light',key)}<form id="saved" class="stack"><label class="tick"><input required type="checkbox">Já guardei minha chave. Sei que não há recuperação automática.</label>${submit('Autorizar assinatura')}</form>`)
 }
 function pop(title,content){
@@ -243,6 +294,7 @@ function whatsapp(){
  <small>A saudação segue as regras do aplicativo. Para responder pelo sistema, use a integração abaixo.</small></div>
  <div class="card stack"><div class="between"><span class="tag">${!canShare()?'Agenda indisponível':!panel.cloud?'Configuração pendente':panel.verified?'Webhook verificado':panel.wa?'Aguardando verificação':'Número não conectado'}</span>${btn('refresh','Atualizar estado','light tiny')}</div><h3>Resposta automática pela Meta</h3>
  <p>Use um número habilitado na Cloud API e o aplicativo Meta da sua barbearia. O sistema responde com o link uma vez a cada 30 minutos por contato. A equipe acompanha os pedidos de atendimento humano.</p>
+ ${panel.waCheck&&panel.wa&&panel.cloud?'<div class="row">'+btn('waCheck','Verificar conexão com a Meta','light')+'<span role="status" id="waStatus"></span></div>':''}
  ${panel.lastsend?`<small>Última resposta aceita pela Meta em ${new Date(panel.lastsend).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})} · Brasília</small>`:''}
  ${panel.waerror?`<div class="error">${x(panel.waerror)}</div>`:''}
  ${!canShare()?'<p>Ative e publique a agenda antes de conectar o número.</p>':!panel.cloud?'<p>Falta configurar a chave de proteção no servidor. Não envie tokens por mensagem.</p>':`
@@ -260,15 +312,18 @@ function subscriptionCard(){
  const until=new Date(bill.validUntil).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})
  const manage=link('https://assinatura.cakto.com.br/','Gerenciar ou cancelar','light')
  const support=link('https://ig.me/m/zbarberplus','Falar com a equipe','dark')
- let message='Seu acesso aguarda a confirmação da assinatura. A contratação online está temporariamente indisponível. Fale com a equipe pelo Direct sem enviar sua chave ou dados do cartão.'
+ let message='Seu cadastro está incompleto. Falta a autorização da assinatura. A contratação online está temporariamente indisponível. Fale com a equipe pelo Direct sem enviar senhas ou dados do cartão.'
  let action=support
  if(bill.active){
  message='Acesso até '+until+' (Brasília).'
  action=bill.linked?manage:support
  if(bill.state==='trial')message=bill.linked?'Teste autorizado até '+until+' (Brasília). Depois, renovação automática de '+value+'/mês, mais eventuais taxas do checkout. Cancele antes desse horário para evitar a cobrança.':'Acesso piloto sem cobrança automática. '+message
+ if(bill.state==='active')message='Pagamento confirmado. '+message
  if(bill.state==='cancelled')message='Renovação cancelada. '+message
+ }else if(bill.state==='trial'&&!bill.linked){
+ message='O acesso piloto terminou. Consulte a equipe para iniciar uma assinatura.'
  }else if(bill.linked){
- message='Acesso suspenso. Confira a renovação ou regularize o pagamento na Cakto para reativar a agenda.'
+ message=bill.state==='cancelled'?'Seu período de acesso terminou e a renovação está cancelada.':bill.state==='paused'?'A assinatura está pausada. Consulte a Cakto para retomar o acesso.':bill.state==='revoked'?'O pagamento foi estornado ou contestado. Consulte a equipe.':'Acesso suspenso. Verifique a renovação na Cakto. Se já pagou, atualize o estado sem realizar outra compra.'
  action=manage
  }else if(bill.url&&bill.state==='pending'&&bill.url.startsWith('https://pay.cakto.com.br/')){
  message='7 dias grátis após a confirmação do cartão ou Pix Automático na Cakto. Depois, '+value+' a cada 30 dias até cancelar. '+checkoutSummary(panel.d.plan)+' Confira a data da primeira cobrança. Se aparecer cobrança imediata, não conclua. Cancele antes do fim do teste para não pagar.'
@@ -330,6 +385,15 @@ document.addEventListener('click',async e=>{
  const {act,v}=el.dataset
  try{
  switch(act){
+ case 'waCheck':{
+ el.disabled=true
+ try{
+ const status=await request('whatsapp-check',{})
+ if($('#waStatus'))$('#waStatus').textContent=status.verified?'Número reconhecido e webhook verificado. Envie uma mensagem de outro celular para conferir a entrega.':'Número reconhecido. Falta verificar o webhook na Meta.'
+ }finally{el.disabled=false}
+ return
+ }
+ case 'checkPayment':return checkPayment()
  case 'privacy':return privacy()
  case 'close':return modal.close()
  case 'copy':try{await navigator.clipboard.writeText(v);notify('Copiado!')}catch{window.prompt('Copie este conteúdo',v)}return
@@ -397,7 +461,8 @@ document.addEventListener('submit',async e=>{
  button.disabled=true
  try{
  switch(f.id){
- case 'register':{const r=await request('register',{...b,plan:+b.plan});return keyPage(r.key,r.url)}
+ case 'migrate':await request('migrate',{key:b.key.trim(),credential:googleCredential});return location.replace('/painel')
+ case 'register':{const r=await request('register',{...b,plan:+b.plan,credential:googleCredential});return cloudBase?waitingForPayment(r):keyPage(r.key)}
  case 'saved':return location.assign('/painel#plans')
  case 'login':await request('login',{key:b.key.trim()});return location.assign('/painel')
  case 'book':{
@@ -448,12 +513,9 @@ async function start(){
  if(path==='/painel'&&new URLSearchParams(location.search).has('demo'))return location.replace('/painel')
  }
  if(path==='/simular')return simulate()
- if(path==='/criar'&&cloudBase){
- const state=await request('enrollment')
- if(!state.available||state.flow!=='intent-v1'){
- const i=Number(new URLSearchParams(location.search).get('plano')||0)
- return entry('<span class="tag">Nova barbearia</span><h2>'+x(plans[i]||plans[0])+' · '+price(fees[i]||fees[0])+'/mês</h2><p>'+checkoutSummary(plans[i]?i:0)+'</p><strong>Ativações temporariamente pausadas</strong><p>Aguardamos confirmação de que a primeira cobrança ocorrerá somente após os 7 dias grátis. Nenhuma conta ou cobrança foi criada.</p>'+link('https://ig.me/m/zbarberplus','Consultar disponibilidade')+link('/painel','Acessar minha barbearia','light')+link('/#planos','Comparar planos','light'))
- }
+ if(cloudBase&&(path==='/criar'||path==='/entrar')){
+ const config=await request('enrollment').catch(()=>({}))
+ return googleEntry(config,path==='/criar')
  }
   if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
  if(path==='/painel'&&new URLSearchParams(location.search).get('demo')==='1')return showSample()
