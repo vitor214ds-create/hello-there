@@ -1,4 +1,4 @@
-import {billing,receive,checkoutReady} from './billing.js'
+import {billing,receive,checkoutReady,checkoutUrl} from './billing.js'
 import {connect,webhook} from './whatsapp.js'
 const encode=s=>new TextEncoder().encode(s)
 export const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',encode(s)))].map(n=>n.toString(16).padStart(2,'0')).join('')
@@ -42,7 +42,7 @@ async function limit(req,env,kind,max){
 async function api(req,env,u){
  const path=u.pathname.slice(5),get=req.method==='GET',q=k=>u.searchParams.get(k)
  check(get||req.method==='POST','Método inválido.',405)
- if(get&&path==='enrollment')return json({available:env.LOCAL_TEST==='1'||checkoutReady(env)})
+ if(get&&path==='enrollment')return json({flow:'intent-v1',available:env.LOCAL_TEST==='1'||checkoutReady(env)})
  if(path==='cakto')return receive(req,env)
  if(path.startsWith('hook/'))return webhook(req,env,u,path.slice(5))
  let b={}
@@ -69,6 +69,17 @@ async function api(req,env,u){
  key=nonce()
  const data=settings({name:b.name,plan:b.plan,team:[{id:'p1',name:b.owner}],open:540,close:1080,days:[1,2,3,4,5,6],
  services:[{name:'Corte',duration:45,price:4500},{name:'Barba',duration:30,price:3000},{name:'Corte + barba',duration:60,price:6500}]})
+ if(env.LOCAL_TEST!=='1'){
+ // Only a signed provider event may convert this short-lived reservation into an account.
+ const callback=crypto.randomUUID(),now=Date.now()
+ await db('DELETE FROM intents WHERE expires<=?',now).run()
+ const intent=await db(`INSERT INTO intents(slug,callback,keyhash,settings,plan,expires)
+ SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM shops WHERE slug=?)
+ AND (SELECT count(*) FROM shops)+(SELECT count(*) FROM intents)<100
+ ON CONFLICT(slug) DO NOTHING RETURNING slug`,slug,callback,await hash(key),JSON.stringify(data),data.plan,now+86400000,slug).first()
+ check(intent,'Link reservado ou capacidade atingida. Se já iniciou a autorização, use a chave salva.',409)
+ return json({key,url:checkoutUrl(data.plan,callback)})
+ }
  const r=await db('INSERT INTO shops(slug,keyhash,settings) SELECT ?,?,? WHERE (SELECT count(*) FROM shops)<100 ON CONFLICT(slug) DO NOTHING RETURNING slug',slug,await hash(key),JSON.stringify(data)).first()
  check(r,'Link em uso ou limite de 100 barbearias atingido.',409)
  }else{
@@ -152,7 +163,7 @@ async function api(req,env,u){
  check(false,'Rota inválida.',404)
 }
 export async function cleanup(env){
- for(const [query,arg] of [['DELETE FROM sessions WHERE expires<?',Date.now()],['DELETE FROM limits WHERE until<?',Date.now()],['DELETE FROM replies WHERE stamp<?',Date.now()-172800000],['UPDATE visits SET name=NULL,phone=NULL WHERE day<? AND phone IS NOT NULL',date(-30)]])await sql(env,query,arg).run()
+ for(const [query,arg] of [['DELETE FROM sessions WHERE expires<?',Date.now()],['DELETE FROM limits WHERE until<?',Date.now()],['DELETE FROM replies WHERE stamp<?',Date.now()-172800000],['UPDATE visits SET name=NULL,phone=NULL WHERE day<? AND phone IS NOT NULL',date(-30)],['DELETE FROM intents WHERE expires<=?',Date.now()]])await sql(env,query,arg).run()
 }
 export default {
  async fetch(req,env){

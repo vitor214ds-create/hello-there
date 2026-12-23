@@ -6,7 +6,7 @@ const sql=postgres(Deno.env.get('SUPABASE_DB_URL'),{prepare:false,max:2,idle_tim
 const DB={prepare(query){return {bind(...args){
  let n=0
  const q=query.replace(/\?/g,()=>'$'+(++n)).replace(/\bend\b/g,'"end"')
- .replace(/\b(shops|sessions|visits|limits|billing|payments|replies)\b/g,'zb.$1')
+ .replace(/\b(intents|shops|sessions|visits|limits|billing|payments|replies)\b/g,'zb.$1')
  .replace('count=count+1','count=limits.count+1')
  .replace('INSERT OR IGNORE INTO zb.replies','INSERT INTO zb.replies')
  .replace(/(INSERT INTO zb.replies.*) RETURNING id/,'$1 ON CONFLICT DO NOTHING RETURNING id')

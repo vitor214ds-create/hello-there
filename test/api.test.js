@@ -119,7 +119,9 @@ test('Assinaturas Cakto por plano, aprovação, renovação, duplicata, cancelam
  env.CAKTO_SECRET=randomBytes(24).toString('hex')
  env.CAKTO_LIVE='true'
  env.CAKTO_TRIAL_VERIFIED='true'
+ env.LOCAL_TEST='1' // legacy account created before the authorization requirement
  const {cookie}=await register('loja',plan)
+ delete env.LOCAL_TEST
  const panel=async()=>(await call('panel',undefined,cookie)).bill
  const bill=await panel()
  assert.equal(bill.active,false)
@@ -205,12 +207,16 @@ for(const method of ['credit_card','pix_auto'])for(const [plan,price] of [29.90,
  env.CAKTO_TRIAL_VERIFIED='true'
  assert.equal((await call('enrollment')).available,true)
  await call('register',{slug:'loja',plan,name:'Loja Central',owner:'João'},'',400)
- const {cookie}=await register('loja',plan)
- env.CAKTO_TRIAL_VERIFIED='false'
- const panel=async()=>(await call('panel',undefined,cookie)).bill
- assert.equal((await panel()).url,null)
- env.CAKTO_TRIAL_VERIFIED='true'
- const link=new URL((await panel()).url)
+ const draft=await register('loja',plan)
+ assert.equal(draft.cookie,undefined)
+ const count=table=>env.DB.prepare('SELECT count(*) AS n FROM '+table).bind().first().n
+ assert.equal(count('shops'),0)
+ assert.equal(count('sessions'),0)
+ await call('login',{key:draft.key},'',401)
+ await register('loja',plan,409)
+ const link=new URL(draft.url)
+ assert.equal(link.hostname,'pay.cakto.com.br')
+ assert.equal(link.pathname,'/'+['bj2quum_1520776','pyaovxb','j49f643'][plan])
  const start=Date.now()-3600000,end=start+7*86400000
  const subscription={id:'sub-1',status:'trial',trial_days:7,created_at:new Date(start).toISOString(),next_payment_date:new Date(end).toISOString()}
  const data={id:'ord1',product:{id:'5d5f72fc-098a-4061-8762-2a6baa21e16e'},paymentMethod:method,currency:'BRL',offer:{id:link.pathname.slice(1).split('_')[0],price},callback:link.searchParams.get('callback'),subscription}
@@ -219,14 +225,19 @@ for(const method of ['credit_card','pix_auto'])for(const [plan,price] of [29.90,
  const response=await cloud.fetch(new Request(base+'/api/cakto',{method:'POST',body,headers:{'X-Cakto-Timestamp':ts,'X-Cakto-Signature':'v1='+createHmac('sha256',env.CAKTO_SECRET).update(ts+'.'+body).digest('hex')}}),env)
  return response.status
  }
- await call('settings',{version:1,d:{}},cookie,403)
- await call('slots?shop=loja',undefined,'',403)
- assert.equal((await call('panel',undefined,cookie)).d.services,undefined)
+ await call('settings',{version:1,d:{}},'',401)
+ await call('slots?shop=loja',undefined,'',404)
+ await call('panel',undefined,'',401)
  for(const change of [{status:'pending'},{status:'refused'},{paidAt:new Date().toISOString()},{subscription:{...subscription,paymentMethod:'pix'}},{paymentMethod:'pix'},{paymentMethod:null},{subscription:{...subscription,trial_days:8}},{offer:{...data.offer,price:1}},{callback:'wrong'},{subscription:{...subscription,next_payment_date:new Date(end+90000).toISOString()}}]){
  assert.equal(await send(change),422)
- assert.equal((await panel()).active,false)
+ assert.equal(count('shops'),0)
  }
  assert.equal(await send(),200)
+ assert.equal(await send(),200)
+ assert.equal(count('shops'),1)
+ assert.equal(count('intents'),0)
+ const {cookie}=await call('login',{key:draft.key})
+ const panel=async()=>(await call('panel',undefined,cookie)).bill
  assert.equal((await panel()).validUntil,end)
  assert.equal((await panel()).url,null)
  await call('shop?shop=loja')

@@ -45,48 +45,75 @@ async function request(path,body){
  return data
 }
 
+function recommend(n,level){
+ const i=Math.max(n>4?2:n>1?1:0,level)
+ return '<strong>'+plans[i]+' · '+price(fees[i])+'/mês</strong><p>'+checkoutSummary(i)+'</p>'+link('#planos','Comparar planos','dark wide')
+}
 function home(){
  app.innerHTML=`<div class="sales">
  <header class="canopy"><div class="wrap"><nav>${brand}<div class="row desktop"><a href="#como">Como funciona</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a></div>${link('/painel','Entrar '+icon('arrow'),'outline')}</nav>
  <section class="showcase"><div class="pitch"><div class="overline">Agenda online para barbearias</div>
  <h1>O cliente agenda.<br><em>Você continua<br>o corte.</em></h1>
  <p>Chega de parar o atendimento para responder “tem horário hoje?”. Envie um link pelo WhatsApp e deixe o cliente escolher o serviço, o barbeiro e a hora.</p>
- <div class="row">${link('/criar','Criar minha agenda '+icon('arrow'),'mint')}${link('/exemplo','Testar como cliente','outline')}</div>
- <small>Planos a partir de ${price(fees[0])}/mês + taxa da Cakto · Cadastro sem cobrança</small><div class="gap"><a class="peek" href="/painel?demo=1">Ver painel do barbeiro ${icon('arrow')}</a></div></div>
- <aside class="sample"><div class="between"><b>${icon('calendar')} Corte + barba</b><small>Exemplo · 60 min</small></div>
- <p>Escolha um horário para experimentar</p><div class="trytimes">${['10:00','14:30','16:00'].map(h=>btn('sample',h,'',h)).join('')}</div>
- <div id="sampleResult" aria-live="polite">${icon('clock')} Toque em um horário acima</div></aside></section></div></header>
- <section class="wrap flow" id="como"><div class="overline">Do WhatsApp à cadeira</div><h2>Uma conversa mais curta.<br>Uma agenda mais clara.</h2>
+ <div class="row">${link('#planos','Escolher meu plano '+icon('arrow'),'mint')}${link('/painel','Entrar no painel','outline')}</div>
+ <small>Planos desde ${price(fees[0])}/mês + taxa da Cakto · Funciona no celular e no computador</small></div>
+ <aside class="sample stack"><b>${icon('team')} Qual plano cabe na sua rotina?</b>
+ <label>Profissionais <select id="chairs">${Array.from({length:12},(_,i)=>'<option>'+(i+1)+'</option>').join('')}</select></label>
+ <label>Serviços no catálogo<select id="catalog"><option value="0">Até 5</option><option value="1">6 a 15</option><option value="2">16 a 40</option></select></label>
+ <div id="pick" aria-live="polite">${recommend(1,0)}</div></aside></section></div></header>
+  <section class="wrap flow" id="como"><div class="overline">Do WhatsApp à cadeira</div><h2>Uma conversa mais curta.<br>Uma agenda mais clara.</h2>
  <div class="grid">${[['chat','Envie só um link','Use a saudação do WhatsApp Business ou configure a API da Meta para responder automaticamente.'],['calendar','O cliente escolhe','O link mostra horários que comportam o serviço inteiro. O cliente reserva sem instalar outro aplicativo.'],['team','Acompanhe o dia','Veja quem chega em seguida, bloqueie a pausa do almoço e acompanhe o valor dos serviços concluídos.']].map(([i,h,p],j)=>`<article><div class="between"><span>${icon(i)}</span>0${j+1}</div><h3>${h}</h3><p>${p}</p></article>`).join('')}</div>
+ <div class="routine"><div><div class="overline">No painel do barbeiro</div><h2>Do primeiro corte ao fechamento.</h2><p>Abra a agenda no navegador do celular ou do computador. Veja o próximo cliente, o serviço, a duração e o valor combinado.</p>${link('/painel','Acessar minha agenda '+icon('arrow'),'dark')}</div>
+ <div class="stack">${[['clock','Antes de abrir','Cadastre preços e durações em intervalos de 15 minutos. Defina os dias de trabalho e bloqueie horários para almoço ou compromissos.'],['calendar','Entre um cliente e outro','Consulte a semana, filtre a equipe e abra a conversa pelo WhatsApp. Uma reserva cancelada devolve o horário à agenda.'],['check','No fim do dia','Marque os serviços concluídos e confira os valores do dia. No Gestão, acompanhe também a quantidade de atendimentos e a receita do mês.']].map(([i,h,t])=>`<div><b>${icon(i)} ${h}</b><p>${t}</p></div>`).join('')}</div></div>
  <div class="estimate"><div><div class="overline">Faça a conta</div><h2>Quanto tempo você passa marcando horários?</h2><p>Estime o tempo mensal gasto com mensagens de agendamento. Ajuste os controles à sua rotina.</p><small>Estimativa para 22 dias de trabalho. A economia real depende do uso.</small></div>
  <div class="stack"><label>Conversas por dia <output id="nLabel">12</output><input type="range" min="1" max="50" value="12" id="chats"></label><label>Minutos por conversa <output id="mLabel">3</output><input type="range" min="1" max="12" value="3" id="mins"></label><div class="sum" id="sum" aria-live="polite">13 h 12 min</div><small>por mês respondendo sobre horários</small></div></div></section>
  <section class="wrap plans" id="planos"><div class="overline">Assinaturas mensais</div><h2>Quantas cadeiras tem a sua barbearia?</h2><p>Escolha seu plano. Para iniciar os 7 dias, autorize a assinatura com cartão de crédito ou Pix Automático na Cakto. A agenda só é liberada após a confirmação.</p>${cards()}
- <div class="row">${link('/simular','Simular pagamento','light')}<small>Simulação fictícia. Não ativa a agenda nem cobra o cartão.</small></div></section>
- <section class="wrap faq" id="duvidas"><h2>Antes de começar</h2>${[
+ <div class="info" id="availability" role="status">A contratação depende da confirmação da data de cobrança pela Cakto. Consulte a disponibilidade antes de assinar.</div></section>
+  <section class="wrap faq" id="duvidas"><h2>Antes de começar</h2>${[
  ['Posso usar meu WhatsApp Business?','Sim. Copie a mensagem pronta para a saudação do aplicativo. Para respostas automáticas pelo sistema, é necessário conectar um número habilitado na Cloud API da Meta.'],
  ['O que acontece se duas pessoas escolherem o mesmo horário?','A primeira reserva confirmada ocupa a cadeira. A segunda pessoa recebe a agenda atualizada para escolher outro horário.'],
  ['Meu cliente precisa criar uma conta?','Não. Ele confirma o nome e o celular e recebe na tela um link privado para cancelar antes da hora marcada. O serviço é pago na barbearia.'],
  ['Quando começa a cobrança?','O teste de 7 dias depende da confirmação do cartão ou do Pix Automático pela Cakto. Quando a contratação estiver disponível, confira se a tela indica zero a pagar hoje e a data da primeira cobrança. Se o valor aparecer para pagamento imediato, não prossiga. Após 7 dias, a Cakto tenta a primeira cobrança e repete o pagamento a cada 30 dias até o cancelamento. Sem confirmação de pagamento, a agenda fica suspensa.'],
  ['Como cancelo a assinatura?','Abra Planos no painel e selecione Gerenciar ou cancelar. Use o e-mail da compra no portal da Cakto. Para evitar a primeira cobrança, cancele antes de terminar o teste.'],
- ['Como posso experimentar?','Selecione “Testar como cliente” para fazer uma reserva fictícia. A simulação não guarda dados nem ocupa a agenda.']
- ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
- <div class="finalcall between"><h2>Veja como seu cliente agenda.</h2>${link('/exemplo','Testar a reserva '+icon('arrow'),'dark')}</div></section>
+ ['Como entro de outro aparelho?','Toque em Entrar e use a chave privada que guardou na ativação. O link /a/ da barbearia é público e serve para os clientes reservarem. Nunca compartilhe sua chave.'],
+ ['Como configurar uma nova barbearia?','Escolha o plano, informe o nome e o endereço da agenda e guarde sua chave. Autorize o cartão ou o Pix Automático na Cakto. Ao receber a confirmação, o sistema cria a conta. Volte à aba de cadastro para entrar e ajustar serviços, horários e equipe.'],
+ ['O que acontece se a cobrança falhar?','Ao terminar o período autorizado, o acesso e as novas reservas ficam suspensos até a confirmação do pagamento. Entre no painel para consultar a assinatura.']
+  ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
+ <div class="finalcall between"><h2>Ficou com alguma dúvida?</h2>${link('https://ig.me/m/zbarberplus','Falar pelo Instagram '+icon('arrow'),'dark')}</div></section>
  <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer></div>`
+ if(cloudBase)request('enrollment').then(state=>{
+ const box=$('#availability')
+ if(box)box.textContent=state.available&&state.flow==='intent-v1'?'Novas assinaturas disponíveis. Guarde a chave e conclua a autorização na Cakto.':'Novas ativações pausadas até a confirmação da data da primeira cobrança. Quem já tem uma chave pode acessar o painel.'
+ }).catch(()=>{if($('#availability'))$('#availability').textContent='Não foi possível consultar novas ativações. Tente novamente em alguns minutos.'})
  if(['#planos','#como','#duvidas'].includes(location.hash))$(location.hash)?.scrollIntoView()
 }
 
 function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','Início','light')}</nav><section class="entry stack">${html}</section></div>`}
 function auth(create){
  const selected=Number(new URLSearchParams(location.search).get('plano')||0)
- entry(create?`<h2>Crie sua agenda</h2><p>Primeiro, informe os dados da barbearia e guarde sua chave. Depois, autorize a assinatura na Cakto com cartão ou Pix Automático. O acesso só começa quando a Cakto confirmar a autorização.</p>
+ entry(create?`<h2>Crie sua agenda</h2><p>Reserve o link por 24 horas e guarde a chave. Sua conta só será criada após a confirmação. Depois, autorize a assinatura na Cakto com cartão ou Pix Automático. O acesso só começa quando a Cakto confirmar a autorização.</p>
  <form id="register" class="stack">${inp('Barbearia','name','','required minlength="2" maxlength="60" placeholder="Barbearia Central"')}${inp('Seu nome profissional','owner','','required minlength="2" maxlength="38"')}${inp('Link público · /a/','slug','','required minlength="3" maxlength="36" pattern="[a-z0-9]+(\\x2d[a-z0-9]+)*" placeholder="barbearia-central"')}
  <label>Plano mensal<select name="plan">${plans.map((n,i)=>`<option value="${i}" ${i===selected?'selected':''}>${n} · ${price(fees[i])}/mês</option>`).join('')}</select></label>
- <small id="signupCost">${checkoutSummary(plans[selected]?selected:0)} A renovação é a cada 30 dias. Criar a conta não contrata uma assinatura.</small>
+ <small id="signupCost">${checkoutSummary(plans[selected]?selected:0)} A renovação é a cada 30 dias. Reservar o link não contrata uma assinatura.</small>
  <label class="tick"><input type="checkbox" required name="recurring" value="yes">Entendi que, após 7 dias de teste, o plano será cobrado automaticamente a cada 30 dias. Posso cancelar antes do fim do teste para evitar a primeira cobrança.</label>
  ${submit('Continuar para a ativação')}</form>${link('/entrar','Já tenho uma chave','light')}`:
- `<h2>Acessar painel</h2><p>Use a chave privada entregue na criação da sua agenda.</p><form id="login" class="stack">${inp('Chave da barbearia','key','','type="password" required autocomplete="current-password"')}${submit('Entrar')}</form>${link('/criar','Criar uma barbearia','light')}`)
+ `<h2>Acessar painel</h2><p>Cole a chave privada de 64 caracteres que você guardou. Se acabou de autorizar a assinatura, aguarde a confirmação da Cakto e tente entrar novamente.</p><form id="login" class="stack">${inp('Chave da barbearia','key','','type="password" required autocomplete="current-password" autocapitalize="none" spellcheck="false"')}${submit('Entrar')}</form>${link('/criar','Criar uma barbearia','light')}`)
 }
-function keyPage(key){
+function keyPage(key,url){
+ if(url){
+ if(!url.startsWith('https://pay.cakto.com.br/'))throw Error('Endereço de autorização inválido.')
+ entry(`<h2>Guarde sua chave</h2><p>Seu link está reservado por 24 horas. Salve a chave em um gerenciador de senhas. Não há recuperação automática. Ela só funciona depois da autorização.</p><code class="info">${x(key)}</code>${btn('copy','Copiar chave','light',key)}<p>Autorize uma vez na Cakto. Confira se há zero a pagar hoje e sete dias gratuitos. Se houver cobrança imediata, não prossiga.</p><a class="btn dark" id="checkout" target="_blank" rel="noopener noreferrer" href="${x(url)}">Autorizar cartão ou Pix Automático</a><p id="progress" role="status">Volte a esta aba para abrir o painel depois de autorizar.</p><form id="login" class="stack"><input type="hidden" name="key" value="${x(key)}">${submit('Já autorizei, entrar')}</form>`)
+ let waiting=false,busy=false
+ $('#checkout').addEventListener('click',()=>{waiting=true})
+ window.addEventListener('focus',async()=>{
+ if(!waiting||busy||!$('#progress'))return
+ busy=true
+ try{await request('login',{key});location.replace('/painel#settings')}
+ catch(e){$('#progress').textContent=e.status===401?'A confirmação ainda não chegou. Aguarde um minuto e toque em Já autorizei, entrar. Não refaça o pagamento.':e.message}
+ finally{busy=false}
+ })
+ return
+ }
  entry(`<h2>Pré-cadastro iniciado</h2><p>Guarde esta chave no seu gerenciador de senhas. Ela só aparece agora e dá acesso aos dados de clientes. Não envie pelo WhatsApp.</p><code class="info">${key}</code>${btn('copy','Copiar chave '+icon('copy'),'light',key)}<form id="saved" class="stack"><label class="tick"><input required type="checkbox">Já guardei minha chave. Sei que não há recuperação automática.</label>${submit('Autorizar assinatura')}</form>`)
 }
 function pop(title,content){
@@ -303,11 +330,6 @@ document.addEventListener('click',async e=>{
  const {act,v}=el.dataset
  try{
  switch(act){
- case 'sample':{
- for(const node of document.querySelectorAll('[data-act=sample]'))node.setAttribute('aria-pressed',String(node===el))
- $('#sampleResult').textContent='✓ Exemplo confirmado às '+v+' · sem reserva real'
- return
- }
  case 'privacy':return privacy()
  case 'close':return modal.close()
  case 'copy':try{await navigator.clipboard.writeText(v);notify('Copiado!')}catch{window.prompt('Copie este conteúdo',v)}return
@@ -347,6 +369,7 @@ document.addEventListener('click',async e=>{
  }catch(err){fail(err)}
 })
 document.addEventListener('input',e=>{
+ if(['chairs','catalog'].includes(e.target.id)){$('#pick').innerHTML=recommend(+$('#chairs').value,+$('#catalog').value);return}
  if(e.target.id==='chats'||e.target.id==='mins'){
  const n=Number($('#chats').value),m=Number($('#mins').value),total=n*m*22
  $('#nLabel').textContent=n;$('#mLabel').textContent=m
@@ -360,7 +383,7 @@ document.addEventListener('change',async e=>{
  const {id,value}=e.target
  try{
  if(id==='date'&&value&&e.target.validity.valid){book.day=value;await booking()}
- if(e.target.name==='plan'&&$('#signupCost'))$('#signupCost').textContent=checkoutSummary(+value)+' A renovação é a cada 30 dias. Criar a conta não contrata uma assinatura.'
+ if(e.target.name==='plan'&&$('#signupCost'))$('#signupCost').textContent=checkoutSummary(+value)+' A renovação é a cada 30 dias. Reservar o link não contrata uma assinatura.'
  if(id==='panelDay'&&value)await refresh(value)
  if(id==='filter'){filter=value;previewPanel?showSample(panel.day):dashboard()}
  }catch(err){fail(err)}
@@ -374,9 +397,9 @@ document.addEventListener('submit',async e=>{
  button.disabled=true
  try{
  switch(f.id){
- case 'register':return keyPage((await request('register',{...b,plan:+b.plan})).key)
+ case 'register':{const r=await request('register',{...b,plan:+b.plan});return keyPage(r.key,r.url)}
  case 'saved':return location.assign('/painel#plans')
- case 'login':await request('login',b);return location.assign('/painel')
+ case 'login':await request('login',{key:b.key.trim()});return location.assign('/painel')
  case 'book':{
  if(demo)return entry('<h2>Simulação concluída</h2><p>'+x(shop.d.services[book.service].name)+' · '+fmt(book.day)+' às '+time(book.start)+'</p><p>Nenhum horário foi reservado.</p>'+link('/criar','Criar agenda')+link('/exemplo','Simular novamente','light'))
  const {ticket}=await request('book',{...book,shop:slug,version:shop.version,name:b.name,phone:b.phone.replace(/\D/g,'')})
@@ -419,12 +442,20 @@ function simulate(i=0,result=''){
 }
 async function start(){
  const path=location.pathname.replace(/\.html$/,'').replace(/\/$/,'')
+ if(cloudBase){
+ if(path==='/simular')return location.replace('/#planos')
+ if(path==='/exemplo')return location.replace('/#como')
+ if(path==='/painel'&&new URLSearchParams(location.search).has('demo'))return location.replace('/painel')
+ }
  if(path==='/simular')return simulate()
  if(path==='/criar'&&cloudBase){
  const state=await request('enrollment')
- if(!state.available)return entry('<span class="tag">Novas assinaturas</span><h2>Ativação temporariamente indisponível</h2><p>O teste de 7 dias só começa após autorização com cartão ou Pix Automático. Estamos validando a data de cobrança. Você pode explorar o painel sem cadastrar dados bancários.</p>'+link('/painel?demo=1','Conhecer o painel')+link('https://ig.me/m/zbarberplus','Consultar disponibilidade','light')+link('/entrar','Já tenho uma chave','light'))
+ if(!state.available||state.flow!=='intent-v1'){
+ const i=Number(new URLSearchParams(location.search).get('plano')||0)
+ return entry('<span class="tag">Nova barbearia</span><h2>'+x(plans[i]||plans[0])+' · '+price(fees[i]||fees[0])+'/mês</h2><p>'+checkoutSummary(plans[i]?i:0)+'</p><strong>Ativações temporariamente pausadas</strong><p>Aguardamos confirmação de que a primeira cobrança ocorrerá somente após os 7 dias grátis. Nenhuma conta ou cobrança foi criada.</p>'+link('https://ig.me/m/zbarberplus','Consultar disponibilidade')+link('/painel','Acessar minha barbearia','light')+link('/#planos','Comparar planos','light'))
  }
- if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
+ }
+  if(path==='/criar'||path==='/entrar')return auth(path==='/criar')
  if(path==='/painel'&&new URLSearchParams(location.search).get('demo')==='1')return showSample()
  if(path==='/painel'){window.setInterval?.(pollAgenda,45000);window.addEventListener('focus',()=>{if(panel?.bill&&!panel.bill.active&&['agenda','plans'].includes(tab)){loadedAt=0;pollAgenda()}});document.addEventListener('visibilitychange',pollAgenda);if(location.hash==='#settings')tab='settings';return refresh()}
  if(path==='/cancelar'&&!/^#[0-9a-f]{64}$/.test(location.hash))return entry('<h2>Link incompleto</h2><p>Abra o link privado inteiro que você recebeu ao confirmar a reserva.</p>')

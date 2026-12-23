@@ -3,6 +3,7 @@ export {billing,receive}
 
 const links=['bj2quum_1520776','pyaovxb','j49f643']
 export const checkoutReady=env=>env.CAKTO_LIVE==='true'&&env.CAKTO_TRIAL_VERIFIED==='true'&&env.CAKTO_SECRET?.length>=20
+export const checkoutUrl=(plan,callback)=>'https://pay.cakto.com.br/'+links[plan]+'?callback='+callback
 const recurring=new Set(['credit_card','threeDs','pix_auto'])
 const prices=[2990,4990,7990]
 async function billing(env,slug,plan){
@@ -11,7 +12,7 @@ async function billing(env,slug,plan){
  await sql(env,'INSERT INTO billing(shop,callback,plan) VALUES(?,?,?) ON CONFLICT(shop) DO NOTHING',slug,crypto.randomUUID(),plan).run()
  row=await sql(env,'SELECT * FROM billing WHERE shop=?',slug).first()
  }
- return {linked:!!row.subscription,state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:checkoutReady(env)&&row.state==='pending'&&!row.subscription?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
+ return {linked:!!row.subscription,state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:checkoutReady(env)&&row.state==='pending'&&!row.subscription?checkoutUrl(row.plan,row.callback):null}
 }
 const day=86400000
 function periodEnd(subscription,paid){
@@ -51,7 +52,10 @@ async function receive(req,env){
  const method=d.paymentMethod??d.subscription.paymentMethod
  const authorized=recurring.has(method)&&(!d.subscription.paymentMethod||d.subscription.paymentMethod===method)
  if(!order&&!['subscription_canceled','subscription_paused','subscription_resumed','subscription_late','subscription_renewal_refused'].includes(event))return ok()
- const row=await db('SELECT * FROM billing WHERE subscription=? OR (subscription IS NULL AND callback=?) ORDER BY (subscription IS NULL) ASC LIMIT 1',String(sub),d.callback||'').first()
+ let row=await db('SELECT * FROM billing WHERE subscription=? OR (subscription IS NULL AND callback=?) ORDER BY (subscription IS NULL) ASC LIMIT 1',String(sub),d.callback||'').first()
+ if(!row&&d.callback&&event==='subscription_created'&&d.subscription.status==='trial'){
+ row=await db("SELECT slug AS shop,callback,plan,'pending' AS state,expires FROM intents WHERE callback=? AND expires>?",d.callback,Date.now()).first()
+ }
  check(row,'Compra sem vínculo.',422)
  if(event==='subscription_created'&&d.subscription.status==='trial'){
  if(row.subscription===String(sub))return ok() // retries never restart the clock
@@ -65,6 +69,11 @@ async function receive(req,env){
  d.offer?.id===links[row.plan].split('_')[0]&&Math.round(Number(d.offer.price)*100)===prices[row.plan]&&
  start<=Date.now()+60000&&end>Date.now()&&Math.abs(end-start-7*day)<=60000,
  'Confira a oferta, a autorização de pagamento e as datas do teste.',422)
+ if(row.expires){
+ const created=await db("UPDATE intents SET subscription=?,valid_until=?,last_order=? WHERE callback=? AND expires>? AND subscription IS NULL RETURNING slug",String(sub),Math.min(end,start+7*day),order,row.callback,Date.now()).first()
+ check(created,'Autorização expirada ou já processada.',409)
+ return ok()
+ }
  const saved=await db("UPDATE billing SET subscription=?,state='trial',valid_until=?,last_order=? WHERE shop=? AND state='pending' AND subscription IS NULL RETURNING shop",String(sub),Math.min(end,start+7*day),order,row.shop).first()
  check(saved,'Assinatura já vinculada.',409)
  }else if(['subscription_late','subscription_renewal_refused'].includes(event)){

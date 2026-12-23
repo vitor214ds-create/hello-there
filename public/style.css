@@ -80,3 +80,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #0d
 .kpis strong{font-size:clamp(18px,5.3vw,24px)}.kpis>div{padding:13px}.kpis small{font-size:12px;gap:5px}
 .shell .brand{gap:6px}.shell .tabs button{font-size:clamp(11px,3.3vw,14px)}
 }
+.routine{display:grid;grid-template-columns:1fr 1fr;gap:7%;padding:6%;background:#e0f2eb;border-radius:30px;align-items:center;margin-top:36px}
+.routine p{margin:8px 0 20px;line-height:1.6}.routine b{display:flex;align-items:center;gap:10px;font-size:19px}.routine svg{flex-shrink:0}
+.sample #pick{border-top:1px solid var(--line);padding-top:18px}.sample #pick strong{font-size:21px}.sample #pick p{margin:6px 0 16px}
+@media(max-width:760px){.routine{grid-template-columns:1fr;gap:28px;padding:25px 20px}.routine .btn{width:100%}}

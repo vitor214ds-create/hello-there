@@ -29,3 +29,17 @@ CREATE TABLE IF NOT EXISTS billing(
  subscription TEXT UNIQUE, state TEXT DEFAULT 'pending', valid_until INTEGER DEFAULT 0, paid_at INTEGER DEFAULT 0, last_order TEXT
 );
 CREATE TABLE IF NOT EXISTS payments(order_id TEXT PRIMARY KEY, shop TEXT NOT NULL, state TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS intents(
+ slug TEXT PRIMARY KEY, callback TEXT UNIQUE NOT NULL, keyhash TEXT UNIQUE NOT NULL,
+ settings TEXT NOT NULL, plan INTEGER NOT NULL, expires INTEGER NOT NULL,
+ subscription TEXT UNIQUE, valid_until INTEGER, last_order TEXT
+);
+CREATE TRIGGER IF NOT EXISTS activate_intent AFTER UPDATE OF subscription ON intents
+WHEN OLD.subscription IS NULL AND NEW.subscription IS NOT NULL
+BEGIN
+ INSERT INTO shops(slug,keyhash,settings) VALUES(NEW.slug,NEW.keyhash,NEW.settings);
+ INSERT INTO billing(shop,callback,plan,subscription,state,valid_until,last_order)
+ VALUES(NEW.slug,NEW.callback,NEW.plan,NEW.subscription,'trial',NEW.valid_until,NEW.last_order);
+ DELETE FROM intents WHERE slug=NEW.slug;
+END;

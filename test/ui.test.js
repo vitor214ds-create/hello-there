@@ -55,7 +55,7 @@ test('Simulação de mensalidades sem acesso à rede',async()=>{
 test('Página comercial e controle de link inativo',()=>{
  const {ctx,app}=render(src,'/')
  assert.match(app.innerHTML,/id="chats"/)
- assert.match(app.innerHTML,/data-act="sample"/)
+ assert.doesNotMatch(app.innerHTML,/data-act="sample"|demo=1|simular|exemplo/);assert.match(app.innerHTML,/id="chairs"/)
  vm.runInContext("panel={slug:'teste',bill:{active:false},day:'2026-12-21',visits:[],d:{...example,plan:0}};tab='whatsapp';dashboard()",ctx)
  assert.doesNotMatch(app.innerHTML,/wa.me|Copiar mensagem/)
  vm.runInContext("panel.bill.active=true;tab='whatsapp';panel.publicUrl='https://publica.example';dashboard()",ctx)
@@ -144,4 +144,16 @@ test('Cadastro informa recorrência e exige consentimento sem coletar dados banc
  assert.match(app.innerHTML,/required name="recurring"/)
  assert.match(app.innerHTML,/Pix Automático/)
  assert.doesNotMatch(app.innerHTML,/name="(cvv|card|token)"/)
+})
+test('Links antigos no ambiente principal saem da simulação',()=>{
+ for(const [path,search,dest] of [['/simular','','/#planos'],['/exemplo','','/#como'],['/painel','?demo=1','/painel']]){
+ const {ctx,app}=render(src.replace("const cloudBase=typeof window==='undefined'?'':window.ZB_API","const cloudBase='https://api.example';location.search='"+search+"';location.replace=url=>location.dest=url"),path)
+ assert.equal(ctx.location.dest,dest)
+ assert.doesNotMatch(app.innerHTML,/Simular|Lucas Silva/)
+ }
+})
+test('A recomendação considera simultaneamente equipe e número de serviços',()=>{
+ const {ctx}=render(src,'/')
+ for(const [n,level,plan] of [[1,0,'Solo'],[1,1,'Equipe'],[4,0,'Equipe'],[1,2,'Gestão'],[5,0,'Gestão']])
+ assert.ok(vm.runInContext('recommend('+n+','+level+')',ctx).includes(plan))
 })
