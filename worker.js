@@ -1,4 +1,4 @@
-import {billing,receive} from './billing.js'
+import {billing,receive,checkoutReady} from './billing.js'
 import {connect,webhook} from './whatsapp.js'
 const encode=s=>new TextEncoder().encode(s)
 export const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',encode(s)))].map(n=>n.toString(16).padStart(2,'0')).join('')
@@ -42,6 +42,7 @@ async function limit(req,env,kind,max){
 async function api(req,env,u){
  const path=u.pathname.slice(5),get=req.method==='GET',q=k=>u.searchParams.get(k)
  check(get||req.method==='POST','Método inválido.',405)
+ if(get&&path==='enrollment')return json({available:env.LOCAL_TEST==='1'||checkoutReady(env)})
  if(path==='cakto')return receive(req,env)
  if(path.startsWith('hook/'))return webhook(req,env,u,path.slice(5))
  let b={}
@@ -61,6 +62,8 @@ async function api(req,env,u){
  await limit(req,env,path,path==='register'?5:30)
  let key,slug
  if(path==='register'){
+ check(env.LOCAL_TEST==='1'||checkoutReady(env),'Ativação temporariamente indisponível. Nenhuma conta foi criada.',503)
+ check(env.LOCAL_TEST==='1'||b.recurring==='yes','Confirme as condições da assinatura.',400)
  slug=str(b.slug,36,3)
  check(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug),'Use letras minúsculas, números e hífens no link.')
  key=nonce()
@@ -94,7 +97,10 @@ async function api(req,env,u){
  check(shop,pub?'Barbearia não encontrada.':'Entre com a chave da barbearia.',pub?404:401)
  const {slug,version}=shop,d=JSON.parse(shop.settings)
  const bill=env.LOCAL_TEST==='1'?null:await billing(env,slug,d.plan)
- if(pub&&bill&&!bill.active)check(false,'Agenda aguardando ativação da assinatura.',403)
+ if(bill&&!bill.active){
+ if(path==='panel'&&get)return json({bill,day:date(),today:date(),d:{plan:d.plan,team:[]},visits:[],report:null})
+ check(path==='whatsapp'&&!get&&b.disconnect===true,'Assinatura inativa. Confirme a autorização ou regularize o pagamento.',403)
+ }
  if(path==='shop'&&get)return json({publicUrl:env.PUBLIC_URL||null,d,version,today:date()})
  if(path==='panel'&&get){
  const day=q('day')||date();check(dayOK(day),'Data inválida.')

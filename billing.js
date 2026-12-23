@@ -2,6 +2,8 @@ import {sql,check} from './worker.js'
 export {billing,receive}
 
 const links=['bj2quum_1520776','pyaovxb','j49f643']
+export const checkoutReady=env=>env.CAKTO_LIVE==='true'&&env.CAKTO_TRIAL_VERIFIED==='true'&&env.CAKTO_SECRET?.length>=20
+const recurring=new Set(['credit_card','threeDs','pix_auto'])
 const prices=[2990,4990,7990]
 async function billing(env,slug,plan){
  let row=await sql(env,'SELECT * FROM billing WHERE shop=?',slug).first()
@@ -9,7 +11,7 @@ async function billing(env,slug,plan){
  await sql(env,'INSERT INTO billing(shop,callback,plan) VALUES(?,?,?) ON CONFLICT(shop) DO NOTHING',slug,crypto.randomUUID(),plan).run()
  row=await sql(env,'SELECT * FROM billing WHERE shop=?',slug).first()
  }
- return {linked:!!row.subscription,state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:env.CAKTO_LIVE==='true'&&env.CAKTO_TRIAL_VERIFIED==='true'&&env.CAKTO_SECRET?.length>=20&&row.state==='pending'&&!row.subscription?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
+ return {linked:!!row.subscription,state:row.state,validUntil:row.valid_until,active:row.valid_until>Date.now()&&['active','cancelled','trial'].includes(row.state),url:checkoutReady(env)&&row.state==='pending'&&!row.subscription?'https://pay.cakto.com.br/'+links[row.plan]+'?callback='+row.callback:null}
 }
 const day=86400000
 function periodEnd(subscription,paid){
@@ -46,7 +48,9 @@ async function receive(req,env){
  const db=(q,...a)=>sql(env,q,...a)
  const sub=d.subscription?.id,order=d.id
  if(!sub)return ok()
- if(!order&&!['subscription_canceled','subscription_paused','subscription_resumed'].includes(event))return ok()
+ const method=d.paymentMethod??d.subscription.paymentMethod
+ const authorized=recurring.has(method)&&(!d.subscription.paymentMethod||d.subscription.paymentMethod===method)
+ if(!order&&!['subscription_canceled','subscription_paused','subscription_resumed','subscription_late','subscription_renewal_refused'].includes(event))return ok()
  const row=await db('SELECT * FROM billing WHERE subscription=? OR (subscription IS NULL AND callback=?) ORDER BY (subscription IS NULL) ASC LIMIT 1',String(sub),d.callback||'').first()
  check(row,'Compra sem vínculo.',422)
  if(event==='subscription_created'&&d.subscription.status==='trial'){
@@ -54,14 +58,18 @@ async function receive(req,env){
  const a=d.subscription
  const start=Date.parse(a.created_at??a.createdAt??d.createdAt)
  const end=Date.parse(a.next_payment_date??a.nextPaymentDate)
- check(env.CAKTO_TRIAL_VERIFIED==='true'&&env.CAKTO_LIVE==='true','Teste indisponível.',503)
+ check(checkoutReady(env),'Teste indisponível.',503)
  check(row.state==='pending'&&row.callback===d.callback&&d.currency==='BRL'&&
- ['credit_card','threeDs'].includes(d.paymentMethod)&&Number(a.trial_days??a.trialDays)===7&&
+ authorized&&!['refused','canceled','cancelled','failed','pending','waiting_payment','paid'].includes(d.status)&&!d.paidAt&&
+ (!a.recurrence_period||Number(a.recurrence_period)===30)&&Number(a.trial_days??a.trialDays)===7&&
  d.offer?.id===links[row.plan].split('_')[0]&&Math.round(Number(d.offer.price)*100)===prices[row.plan]&&
  start<=Date.now()+60000&&end>Date.now()&&Math.abs(end-start-7*day)<=60000,
- 'Confira a oferta, o cartão e as datas do teste.',422)
+ 'Confira a oferta, a autorização de pagamento e as datas do teste.',422)
  const saved=await db("UPDATE billing SET subscription=?,state='trial',valid_until=?,last_order=? WHERE shop=? AND state='pending' AND subscription IS NULL RETURNING shop",String(sub),Math.min(end,start+7*day),order,row.shop).first()
  check(saved,'Assinatura já vinculada.',409)
+ }else if(['subscription_late','subscription_renewal_refused'].includes(event)){
+ // Preserve an already earned period. Access always ends at valid_until even without this event.
+ await db("UPDATE billing SET state='overdue' WHERE shop=? AND subscription=? AND valid_until<=? AND state IN ('trial','active')",row.shop,String(sub),Date.now()).run()
  }else if(event==='subscription_resumed'){
  if(row.state==='paused'&&row.valid_until>Date.now())await db("UPDATE billing SET state=? WHERE shop=? AND subscription=? AND state='paused'",row.paid_at?'active':'trial',row.shop,String(sub)).run()
  }else if(['refund','chargeback'].includes(event)){
@@ -69,9 +77,10 @@ async function receive(req,env){
  await db("UPDATE billing SET state='revoked', valid_until=0 WHERE shop=? AND last_order=?",row.shop,order).run()
  }else if(['subscription_canceled','subscription_paused'].includes(event)){
  await db("UPDATE billing SET state=? WHERE shop=? AND subscription=? AND state!='revoked'",event==='subscription_paused'?'paused':'cancelled',row.shop,String(sub)).run()
- }else if(['purchase_approved','subscription_created','subscription_renewed'].includes(event)&&d.status==='paid'){
+ }else if(['purchase_approved','subscription_created','subscription_renewed','subscription_late_recovered'].includes(event)&&d.status==='paid'){
  const paid=Date.parse(d.paidAt)
- check(!d.offer?.id||d.offer.id===links[row.plan].split('_')[0],'Oferta incorreta.',422)
+ check(row.subscription===String(sub)&&authorized&&d.offer?.id===links[row.plan].split('_')[0],'Assinatura, meio de pagamento ou oferta inválida.',422)
+ check(row.paid_at>0||paid>=row.valid_until,'Primeira cobrança antes do fim do teste.',422)
  check(d.currency==='BRL'&&Math.round(d.amount*100)===prices[row.plan]&&Math.round(d.baseAmount*100)===prices[row.plan]&&Number.isFinite(paid)&&paid<=Date.now()+300000,'Dados inconsistentes.',422)
  await db("INSERT INTO payments VALUES(?,?,'paid') ON CONFLICT(order_id) DO NOTHING",order,row.shop).run()
  await db(`UPDATE billing SET subscription=?,state='active',valid_until=?,paid_at=?,last_order=?
