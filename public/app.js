@@ -80,7 +80,7 @@ function home(){
  ['O que acontece se a cobrança falhar?','Ao terminar o período autorizado, o acesso e as novas reservas ficam suspensos até a confirmação do pagamento. Entre no painel para consultar a assinatura.']
   ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
  <div class="finalcall between"><h2>Ficou com alguma dúvida?</h2>${link('https://ig.me/m/zbarberplus','Falar pelo Instagram '+icon('arrow'),'dark')}</div></section>
- <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a>${btn('privacy','Privacidade','tiny')}</footer></div>`
+ <footer class="wrap between">${brand}<a href="https://www.instagram.com/zbarberplus/">@zbarberplus ↗</a><a href="/privacidade">Privacidade</a></footer></div>`
  if(cloudBase)request('enrollment').then(state=>{
  const box=$('#availability')
  if(box)box.textContent=state.available&&state.flow==='google-v1'&&state.googleClientId?'Novas assinaturas disponíveis. Entre com o Google e conclua a autorização na Cakto.':'Novas ativações pausadas até a confirmação da data da primeira cobrança. Clientes atuais podem acessar o painel.'
@@ -92,15 +92,25 @@ function entry(html){app.innerHTML=`<div class="wrap"><nav>${brand}${link('/','I
 let googleCredential='',signedEmail='',pendingTimer,checkingPayment=false
 const oldAccess=()=>`<details><summary>Já usava a versão anterior?</summary><form id="login" class="stack gap">${inp('Chave anterior','key','','type="password" required autocomplete="current-password"')}${submit('Entrar com acesso anterior')}</form></details>`
 const migrateAccess=()=>`<details><summary>Vincular uma barbearia antiga</summary><form id="migrate" class="stack gap"><p>Confirme a chave antiga uma única vez. A agenda e a assinatura ficarão vinculadas a ${x(signedEmail)}. A chave e as sessões antigas deixarão de funcionar.</p>${inp('Chave anterior','key','','type="password" required autocomplete="current-password"')}${submit('Vincular ao meu Google')}</form></details>`
-async function googleEntry(config,create){
+// Isolated acceptance check. No production cookies, existing sessions or subscriptions are touched.
+async function validateGoogle(credential){
+ const endpoint='https://sxawxvopezkaohlgjbon.supabase.co/functions/v1/agenda/'
+ const r=await fetch(endpoint+(credential?'google':'enrollment'),{credentials:'omit',cache:'no-store',...(credential?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})}:{})})
+ const info=await r.json()
+ if(!r.ok)throw Error('O servidor não conseguiu confirmar o login. Tente novamente.')
+ if(!credential)return googleEntry(info,false,true)
+ if(!info.slug&&!['new','pending','expired'].includes(info.state))throw Error('Resposta inesperada.')
+ entry('<h2>Login Google confirmado</h2><p>O servidor de validação reconheceu a conta. Nenhuma barbearia foi criada ou alterada e nenhuma cobrança foi solicitada.</p>'+link('/entrar','Voltar ao site'))
+}
+async function googleEntry(config,create,validation=false){
  const i=Number(new URLSearchParams(location.search).get('plano')||0)
  const available=config.flow==='google-v1'&&config.googleClientId
  entry(`<span class="tag">${create?x(plans[i]||plans[0])+' · '+price(fees[i]||fees[0])+'/mês':'Área do barbeiro'}</span>
- <h2>${create?'Crie sua agenda':'Acessar painel'}</h2>
- ${available?'<p>Use a mesma conta Google em todos os aparelhos. Vamos consultar sua assinatura antes de oferecer um novo cadastro.</p><div id="googleButton"></div>':'<p>O login Google está em configuração. Se você já usa a agenda, mantenha seu acesso anterior por enquanto.</p>'}
+ <h2>${validation?'Validar login Google':create?'Crie sua agenda':'Acessar painel'}</h2>
+ ${validation?'<p>Ambiente separado do ZBarberPlus no Supabase. Confirme sua identidade sem criar agenda ou autorizar cobranças.</p><div id="googleButton"></div>':available?'<p>Use a mesma conta Google em todos os aparelhos. Vamos consultar sua assinatura antes de oferecer um novo cadastro.</p><div id="googleButton"></div>':'<p>O login Google está em configuração. Se você já usa a agenda, mantenha seu acesso anterior por enquanto.</p>'}
  <div role="alert" class="error"></div>
  ${create&&(!available||!config.available)?'<strong>Novas ativações pausadas</strong><p>A primeira cobrança após os sete dias ainda está em validação. Nenhum pagamento foi solicitado.</p>':''}
- ${oldAccess()}${link('https://ig.me/m/zbarberplus','Preciso de ajuda','light')}`)
+ ${validation?'':oldAccess()}${link('https://ig.me/m/zbarberplus','Preciso de ajuda','light')}`)
  if(!available)return
  const script=document.createElement('script')
  script.src='https://accounts.google.com/gsi/client'
@@ -109,6 +119,7 @@ async function googleEntry(config,create){
  script.onload=()=>{
  const id=window.google.accounts.id
  id.initialize({client_id:config.googleClientId,auto_select:false,callback:async result=>{
+ if(validation){try{await validateGoogle(result.credential)}catch(e){fail(e)}return}
  sessionStorage.removeItem('zb')
  googleCredential=result.credential
  try{await identify()}catch(e){fail(e)}
@@ -170,6 +181,15 @@ function keyPage(key){
 function pop(title,content){
  modal.innerHTML=`<div class="between"><h3>${title}</h3>${btn('close','Fechar','tiny light')}</div>${content}`
  modal.showModal()
+}
+function privacyPage(){
+ entry(`<h2>Privacidade no ZBarberPlus</h2>
+ <p>O ZBarberPlus organiza reservas de barbearias. Confira quais dados cada etapa utiliza e como pedir ajuda.</p>
+ <h3>Conta do barbeiro</h3><p>Ao continuar com o Google, o sistema valida sua identidade e seu e-mail verificado. Um identificador derivado da conta associa você à sua agenda. O login não solicita acesso à sua caixa de entrada, contatos ou arquivos. A sessão do painel fica na aba do navegador e expira em até sete dias.</p>
+ <h3>Reservas</h3><p>A barbearia usa nome, telefone, serviço, profissional e horário para atender o cliente. Nome e telefone são removidos ao concluir ou cancelar o atendimento ou na rotina de limpeza após 30 dias da data agendada. Dados do serviço e valor podem continuar nos relatórios. Guarde o link de cancelamento em sigilo.</p>
+ <h3>Assinatura e mensagens</h3><p>A Cakto processa os dados de pagamento. O ZBarberPlus usa os identificadores da assinatura, os eventos de pagamento e a validade do acesso. Não informe número de cartão ou código de segurança à nossa equipe. Se a barbearia conectar o WhatsApp, a Meta processa as mensagens e o sistema usa identificadores derivados do contato e da mensagem para evitar respostas repetidas.</p>
+ <h3>Onde os dados são tratados</h3><p>Usamos Lovable e Supabase para hospedagem e banco de dados. A validação separada do login consulta o servidor de testes no Supabase, sem copiar agendas de produção.</p>
+ <h3>Solicitações sobre seus dados</h3><p>Para corrigir uma reserva, procure a barbearia. Para consultar, corrigir ou solicitar exclusão dos dados da conta, entre em contato com a equipe pelo Direct. Não envie senhas ou informações bancárias.</p>${link('https://ig.me/m/zbarberplus','Falar com @zbarberplus')}`)
 }
 function privacy(){pop('Uso de dados','<p>A barbearia recebe nome e telefone para organizar a reserva e entrar em contato sobre o atendimento. Esses dados são removidos ao concluir ou cancelar, ou na limpeza executada com o uso do sistema após 30 dias da data marcada.</p><p>Guarde o link de cancelamento em sigilo. Para correções, procure a barbearia. A sessão expira em até sete dias. Na versão online, a chave de sessão fica no armazenamento temporário da aba. A integração opcional envia a resposta pelo WhatsApp da Meta.</p>')}
 const example={name:'Barbearia Central',team:[{id:'p1',name:'Rafa'},{id:'p2',name:'Bruno'}],services:[{name:'Corte',duration:45,price:4500},{name:'Barba',duration:30,price:3000},{name:'Corte + barba',duration:60,price:6500}],days:[1,2,3,4,5,6]}
@@ -513,6 +533,8 @@ async function start(){
  if(path==='/painel'&&new URLSearchParams(location.search).has('demo'))return location.replace('/painel')
  }
  if(path==='/simular')return simulate()
+ if(path==='/privacidade')return privacyPage()
+ if(cloudBase&&path==='/entrar'&&new URLSearchParams(location.search).get('validar')==='google')return validateGoogle()
  if(cloudBase&&(path==='/criar'||path==='/entrar')){
  const config=await request('enrollment').catch(()=>({}))
  return googleEntry(config,path==='/criar')

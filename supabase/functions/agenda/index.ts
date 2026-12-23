@@ -3,7 +3,8 @@ import {createRemoteJWKSet,jwtVerify} from 'npm:jose@6'
 import postgres from "npm:postgres@3.4.7"
 import worker,{cleanup} from "./worker.js"
 
-const GOOGLE_CLIENT_ID=Deno.env.get('GOOGLE_CLIENT_ID')
+// Public OAuth client identifier, restricted to the ZBarberPlus web origin.
+const GOOGLE_CLIENT_ID=Deno.env.get('GOOGLE_CLIENT_ID')||'145397376289-tojqsrphj1uk25504lumlvb3r7r3730h.apps.googleusercontent.com'
 let keys
 async function verifyGoogle(token){
  keys??=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))

@@ -14,7 +14,7 @@ const script=[
  between('const $=','function cards('),
  between('let timer,','const cloudBase='),
  between('function entry(','let googleCredential='),
- between('function pop(','function privacy('),
+ between('function pop(','function privacyPage('),
  between('const example=','const url=').replace("link('/criar','Criar minha agenda'","link('/painel','Ver painel de teste'"),
  between("document.addEventListener('input',","if(e.target.name==='name'")+'})',
  between('function simulate(','async function start('),
