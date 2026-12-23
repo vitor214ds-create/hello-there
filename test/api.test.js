@@ -313,3 +313,26 @@ test('Sem Google confirmado não há cadastro, mesmo com cobrança habilitada',a
  await register('loja',0,401)
  assert.equal(env.DB.prepare('SELECT count(*) AS n FROM intents').bind().first().n,0)
 })
+
+test('Ativação expirada não libera acesso e conta paga mantém acesso mesmo com novas vendas pausadas',async t=>{
+ const {env,call,register}=setup(t)
+ delete env.LOCAL_TEST
+ Object.assign(env,{CAKTO_LIVE:'true',CAKTO_TRIAL_VERIFIED:'true',CAKTO_SECRET:'x'.repeat(32),GOOGLE_CLIENT_ID:'test',verifyGoogle:async sub=>({sub,email_verified:true,email:'valid@example.com'})})
+ await register('reserva')
+ env.DB.prepare('UPDATE intents SET expires=?').bind(Date.now()-10).run()
+ const expired=await call('google',{credential:'user1'})
+ assert.equal(expired.state,'expired')
+ assert.equal(expired.url,null)
+ assert.equal(expired.cookie,undefined)
+ await register('nova')
+ const set=sql=>env.DB.prepare(sql).bind().run()
+ set("UPDATE intents SET subscription='unique-id',valid_until=2100000000000,last_order='order1'")
+ set("UPDATE billing SET state='active',paid_at=1700000000000")
+ env.CAKTO_LIVE='false'
+ const user=await call('google',{credential:'user1'})
+ const {bill}=await call('panel',undefined,user.cookie)
+ assert.equal(bill.active,true)
+ assert.equal(bill.url,null)
+ assert.equal(bill.linked,true)
+ assert.equal(user.slug,'nova')
+})

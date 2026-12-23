@@ -172,3 +172,15 @@ test('Falha de consulta impede segunda tentativa de compra e mantém mensagem ne
  assert.equal(elements['#resume'].hidden,true)
  assert.match(elements['#progress'].textContent,/sem refazer o pagamento/)
 })
+
+test('Quando a confirmação chega, a verificação entra no painel sem abrir outro checkout',async()=>{
+ const {ctx,elements}=render(src,'/')
+ await vm.runInContext("clearInterval=()=>{};location.replace=value=>location.dest=value;request=async()=>({slug:'loja'});checkPayment()",ctx)
+ assert.equal(ctx.location.dest,'/painel')
+ assert.equal(elements['#progress'].textContent,undefined)
+})
+test('Uma resposta sem estado conhecido não inicia cadastro ou cobrança',async()=>{
+ const {ctx,app}=render(src,'/entrar')
+ await assert.rejects(vm.runInContext("request=async()=>({});identify()",ctx),/confirmar sua assinatura/)
+ assert.doesNotMatch(app.innerHTML,/pay\.cakto|id="register"/)
+})
